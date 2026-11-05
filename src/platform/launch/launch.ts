@@ -15,6 +15,7 @@ import { copyFile, cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'nod
 import { tmpdir, userInfo } from 'node:os';
 import { promisify } from 'node:util';
 import { borderlessSettingsOf } from '../../mods/launch/gameWindow';
+import { type BackgroundUpdates, backgroundUpdatesOf } from '../../mods/launch/backgroundUpdates';
 import type {
   GameEntry,
   GameProgramFacts,
@@ -157,7 +158,28 @@ export async function prepareLaunch(plan: LaunchPlan): Promise<string[]> {
     await layer(copy.from, copy.to);
   }
 
-  return settleWindowSettings(plan.windowSettings);
+  return [
+    ...await settleWindowSettings(plan.windowSettings),
+    ...await settleBackgroundUpdates(plan.backgroundUpdates),
+  ];
+}
+
+/** Applies the same profile option the game's Update in Background selector edits. */
+export async function settleBackgroundUpdates(updates: readonly BackgroundUpdates[]): Promise<string[]> {
+  const said: string[] = [];
+  for (const update of updates) {
+    try {
+      const before = await readSettings(update.path);
+      const after = backgroundUpdatesOf(before ?? '', update.mode);
+      if (after !== before) {
+        await mkdir(windowsFolder(update.path), { recursive: true });
+        await writeFile(update.path, after, 'latin1');
+      }
+    } catch (error) {
+      said.push(`Background updates in ${update.path} could not be set (${messageOf(error)}); that client keeps its previous mode.`);
+    }
+  }
+  return said;
 }
 
 /**

@@ -34,6 +34,14 @@ export type GameBuild = 'Debug' | 'Release' | 'Grafted';
 
 export const GAME_BUILDS: readonly GameBuild[] = ['Debug', 'Release', 'Grafted'];
 
+/** What a client keeps updating after another window takes focus. */
+export type NoPause = 0 | 1 | 2;
+
+/** Invalid settings keep the previous default: graphics continue in the background. */
+export function noPauseOf(value: unknown): NoPause {
+  return value === 0 || value === 2 ? value : 1;
+}
+
 /** Anything else — an older remembered choice, a hand-edited configuration — is the diag build. */
 export function gameBuildOf(value: unknown): GameBuild {
   return GAME_BUILDS.find((build) => build === value) ?? 'Debug';
@@ -73,6 +81,8 @@ export interface MachineSettings {
   readonly filePatchingRoot: string;
   /** Where the profiles are built; empty puts them in the run folder. See `profilesRootOf`. */
   readonly profiles: string;
+  /** Background updates for both clients: paused, graphics, or graphics and sound. */
+  readonly noPause: NoPause;
   /**
    * What the second client needs to be a second client: which Steam account it signs in as, and
    * the two installations that let it.
@@ -117,6 +127,7 @@ export const SETTING = {
   workDriveLetter: 'enfusion.workDrive.letter',
   filePatchingRoot: 'enfusion.filePatching.root',
   profiles: 'enfusion.launch.profiles',
+  noPause: 'enfusion.launch.noPause',
   secondAccount: 'enfusion.launch.secondAccount',
   sandboxie: 'enfusion.sandboxie.path',
   steam: 'enfusion.steam.path',

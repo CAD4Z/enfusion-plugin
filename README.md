@@ -337,6 +337,7 @@ carries it. All of them can stay empty in the usual case.
 | `enfusion.workDrive.source`, `enfusion.workDrive.letter` | The folder the work drive is mounted from, and its letter (`P:`). |
 | `enfusion.filePatching.root` | Where run folders are built; `%LOCALAPPDATA%\Enfusion\run` when empty. |
 | `enfusion.launch.profiles` | Where launch profiles go; point it at `P:\Profiles` to share them with the Workbench plugins. |
+| `enfusion.launch.noPause` | Background updates for both clients: `0` pauses, `1` keeps graphics (default), `2` keeps graphics and sound. Applies on the next start. |
 | `enfusion.launch.secondAccount` | The Steam account the second client signs in as. |
 | `enfusion.sandboxie.path`, `enfusion.steam.path` | Sandboxie-Plus and Steam, for the second client. From the registry when empty. |
 

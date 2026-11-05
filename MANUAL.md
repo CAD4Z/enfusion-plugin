@@ -646,6 +646,15 @@ path separators, Windows path punctuation and semicolons are refused before a pa
 
 ### The client window
 
+`enfusion.launch.noPause` chooses what both clients update after losing focus: `0` pauses,
+`1` keeps graphics updating and mutes sound (the default), and `2` keeps graphics and sound.
+The value is written as `pauseMode=<value>` in `Users\<player>\<Windows account>_settings.DayZProfile`
+after the profile layers, before each client's next start, including **Add client**, in every
+build. An existing Sandboxie copy is updated too. Client command lines omit `-nopause`, since
+that flag overrides the profile and its numbering differs: in the tested engine, `-nopause=0`
+selects graphics. The dedicated server keeps its own arguments. This setting controls background
+updates; it does not set a frame-rate limit or reserve GPU time.
+
 A client comes up borderless over the whole primary monitor, and it does so because the game is
 asked to rather than because its window is moved about afterwards. DayZ has a borderless mode that
 its options menu never names: windowed at exactly the desktop's resolution, it makes a popup and

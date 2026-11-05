@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readlink, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,9 +7,25 @@ import { filePatchingPlanOf } from '../../../src/mods/launch/launch';
 import { NO_LOADER } from '../../../src/mods/launch/loader';
 import { modNameOf } from '../../../src/mods/modName';
 import { samePath } from '../../../src/mods/paths';
-import { prepareLaunch, readLinkFacts } from '../../../src/platform/launch/launch';
+import { prepareLaunch, readLinkFacts, settleBackgroundUpdates } from '../../../src/platform/launch/launch';
 
 const WINDOWS_ONLY = { skip: process.platform !== 'win32' && 'the run folder is linked the Windows way' };
+
+test('background updates create a missing player profile and preserve its other bytes on the next launch', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'enfusion-background-test-'));
+  const path = join(folder, 'Users', 'SurvivorA', 'dev_settings.DayZProfile');
+  try {
+    assert.deepEqual(await settleBackgroundUpdates([{ path, mode: 0 }]), []);
+    assert.equal(await readFile(path, 'latin1'), 'pauseMode=0;\r\n');
+    await writeFile(path, 'custom="\xff";\r\npauseMode=0;\r\n', 'latin1');
+    assert.deepEqual(await settleBackgroundUpdates([{ path, mode: 2 }]), []);
+    assert.equal(await readFile(path, 'latin1'), 'custom="\xff";\r\npauseMode=2;\r\n');
+    const failed = await settleBackgroundUpdates([{ path: folder, mode: 1 }]);
+    assert.match(failed.join(' '), /Background updates.*could not be set/);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 /**
  * A run folder whose link to ModA still points where ModA's prefix root was before its folder moved,
@@ -78,6 +94,7 @@ test('a launch after a mod moved links it where it is now', WINDOWS_ONLY, async 
       fresh: [],
       copies: [],
       windowSettings: [],
+      backgroundUpdates: [],
       loader: NO_LOADER,
       processes: [],
     });

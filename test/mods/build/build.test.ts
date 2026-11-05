@@ -546,6 +546,7 @@ function settings(over: Partial<MachineSettings> = {}): MachineSettings {
     workDriveLetter: 'P:',
     filePatchingRoot: '',
     profiles: '',
+    noPause: 1,
     secondClient: { account: '', sandboxie: '', steam: '' },
     builder: 'pboProject',
     ...over,

@@ -417,6 +417,19 @@
           "order": 17,
           "markdownDescription": "Where Steam is installed — the folder holding `steam.exe`. Left empty, it is read from the registry. Only the second client uses it: it is the same installation, run sandboxed and signed in as another account."
         },
+        "enfusion.launch.noPause": {
+          "type": "number",
+          "enum": [0, 1, 2],
+          "enumDescriptions": [
+            "Pause background updates.",
+            "Keep graphics updating, mute sound.",
+            "Keep graphics and sound updating."
+          ],
+          "default": 1,
+          "scope": "machine",
+          "order": 19,
+          "markdownDescription": "What both clients update while another window has focus: 0 pauses, 1 keeps graphics, 2 keeps graphics and sound. Applied to the game's `pauseMode` profile option before each client starts, including its Sandboxie copy. The `-nopause` flag is omitted so it cannot override this choice. For recording a background client with audio, select 2. This controls background updates rather than a frame-rate limit."
+        },
         "enfusion.grafted.loader": {
           "type": "string",
           "default": "",

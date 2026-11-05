@@ -87,6 +87,7 @@ function settings(dayz: string, loader: string): MachineSettings {
     workDriveLetter: 'P:',
     filePatchingRoot: '',
     profiles: '',
+    noPause: 1,
     secondClient: { account: '', sandboxie: '', steam: '' },
     builder: 'pboProject',
   };

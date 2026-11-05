@@ -40,7 +40,6 @@ const CLIENT_ARGUMENTS: readonly string[] = [
   '-newErrorsAreWarnings=1',
   '-doLogs',
   '-adminlog',
-  '-nopause',
   '-nosplash',
   '-debugger=127.0.0.1',
   '-debuggerPort=41000',
@@ -91,6 +90,7 @@ test('a client target comes out as the run folder, its links and one command lin
       { from: `${MOD_A.root}\\Profiles\\Client`, to: `${RUN}\\profiles\\ModA\\client` },
     ],
     windowSettings: [`${RUN}\\profiles\\ModA\\client\\Users\\dev\\DayZ.cfg`],
+    backgroundUpdates: [{ path: `${RUN}\\profiles\\ModA\\client\\Users\\SurvivorA\\dev_settings.DayZProfile`, mode: 1 }],
     loader: NO_LOADER,
     processes: [
       {
@@ -175,6 +175,40 @@ test('a target that puts up both starts the server and a client that joins it', 
   ]);
 });
 
+test('the background mode reaches both clients in every build without changing the server', () => {
+  for (const build of ['Debug', 'Release', 'Grafted'] as const) {
+    for (const noPause of [0, 1, 2] as const) {
+      const launch = input({
+        build,
+        target: target({ run: 'both' }),
+        settings: settings({ noPause, loader: LOADER }),
+      });
+      const primaryPlan = launchPlanOf(launch);
+      const secondPlan = launchPlanOf(launch, ['client2']);
+      assert.deepEqual(primaryPlan.refusals, []);
+      assert.deepEqual(secondPlan.refusals, []);
+      const primary = primaryPlan.processes;
+      const second = secondPlan.processes;
+      for (const client of [...primary, ...second].filter((process) => process.role !== 'server')) {
+        assert.deepEqual(
+          client.arguments.filter((argument) => argument.startsWith('-nopause')),
+          [],
+        );
+      }
+      assert.equal(primaryPlan.backgroundUpdates[0]?.mode, noPause);
+      assert.equal(secondPlan.backgroundUpdates[0]?.mode, noPause);
+      assert.match(primaryPlan.backgroundUpdates[0]?.path ?? '', /client\\Users\\SurvivorA\\dev_settings\.DayZProfile$/);
+      assert.match(secondPlan.backgroundUpdates[0]?.path ?? '', /client2\\Users\\SurvivorB\\dev_settings\.DayZProfile$/);
+      assert.deepEqual(
+        primary.find((process) => process.role === 'server')?.arguments.filter(
+          (argument) => argument.startsWith('-nopause'),
+        ),
+        ['-nopause'],
+      );
+    }
+  }
+});
+
 /**
  * And the whole plan for the same target as a Release launch, which is what the choice buys.
  *
@@ -226,7 +260,6 @@ test('a Release target starts the retail pair where they are installed, and patc
       arguments: [
         '-doLogs',
         '-adminlog',
-        '-nopause',
         '-nosplash',
         '-name=SurvivorA',
         `-profiles=${RUN}\\profiles\\ModA\\client`,
@@ -1580,6 +1613,7 @@ function settings(over: Partial<MachineSettings> = {}): MachineSettings {
     workDriveLetter: 'P:',
     filePatchingRoot: '',
     profiles: '',
+    noPause: 1,
     secondClient: { account: '', sandboxie: '', steam: '' },
     builder: 'pboProject',
     ...over,

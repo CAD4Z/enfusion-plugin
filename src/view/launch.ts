@@ -55,7 +55,7 @@ import {
   takeOffLoader,
 } from '../platform/launch/loader';
 import { readMachineSettings } from '../platform/machine';
-import { openSandbox, sandboxedGame, settleBoxedWindowSettings } from '../platform/launch/sandbox';
+import { openSandbox, sandboxedGame, settleBoxedWindowSettings, settleBoxedBackgroundUpdates } from '../platform/launch/sandbox';
 import {
   type ScriptDebugHandler,
   type ScriptDebugPort,
@@ -830,6 +830,7 @@ class Launcher {
       // copy is put right as well.
       if (sandbox.kind === 'box') {
         this.warn(await settleBoxedWindowSettings(sandbox.sandbox, plan.windowSettings), say);
+        this.warn(await settleBoxedBackgroundUpdates(sandbox.sandbox, plan.backgroundUpdates), say);
       }
       signal.throwIfAborted();
 

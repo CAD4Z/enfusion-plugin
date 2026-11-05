@@ -25,6 +25,7 @@ import {
   builderOf,
   environmentOf,
   environmentPaths,
+  noPauseOf,
 } from '../mods/machine';
 import { registryValue } from '../mods/registry';
 import {
@@ -86,6 +87,7 @@ export async function readMachineSettings(reread = false): Promise<MachineSettin
     workDriveLetter: text(SETTING.workDriveLetter),
     filePatchingRoot: text(SETTING.filePatchingRoot),
     profiles: text(SETTING.profiles),
+    noPause: noPauseOf(settings.get(SETTING.noPause)),
     secondClient: {
       account: text(SETTING.secondAccount),
       sandboxie: text(SETTING.sandboxie) || (await fromRegistry(SANDBOXIE)),

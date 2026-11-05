@@ -11,6 +11,7 @@ import {
   gameProgramOf,
   isWanting,
   missingProgramOf,
+  noPauseOf,
   pboProjectExecutableOf,
   workbenchExecutableOf,
   workDriveToolOf,
@@ -38,9 +39,19 @@ const SETTINGS: MachineSettings = {
   workDriveLetter: 'P:',
   filePatchingRoot: '',
   profiles: '',
+  noPause: 1,
   secondClient: { account: '', sandboxie: '', steam: '' },
   builder: 'pboProject',
 };
+
+test('background updates accept the three modes and default invalid settings to graphics', () => {
+  for (const value of [0, 1, 2] as const) {
+    assert.equal(noPauseOf(value), value);
+  }
+  for (const value of [undefined, null, true, '2', -1, 3, 1.5]) {
+    assert.equal(noPauseOf(value), 1);
+  }
+});
 
 test('DayZ WorkDrive is found inside the configured tools installation', () => {
   assert.equal(

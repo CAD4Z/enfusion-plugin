@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto';
 import { sameName } from '../config';
 import type { Launch, Run, Target } from '../enf';
 import { windowSettingsOf } from './gameWindow';
+import { type BackgroundUpdates, backgroundUpdatesPathOf } from './backgroundUpdates';
 import {
   type LoaderFact,
   type LoaderPlan,
@@ -474,6 +475,8 @@ export interface LaunchPlan {
    * starts — see `src/mods/gameWindow.ts`.
    */
   readonly windowSettings: readonly string[];
+  /** The background mode written after profile layers and before each client starts. */
+  readonly backgroundUpdates: readonly BackgroundUpdates[];
   /** The loader a Grafted launch lays beside the game, or one left there that is taken off. */
   readonly loader: LoaderPlan;
   /** The processes to start, in the order they are started: the server before the client. */
@@ -511,7 +514,6 @@ const DIAG_ARGUMENTS: readonly string[] = [
 const CLIENT_ARGUMENTS: readonly string[] = [
   '-doLogs',
   '-adminlog',
-  '-nopause',
   '-nosplash',
 ];
 
@@ -672,6 +674,7 @@ export function launchPlanOf(
       fresh: [],
       copies: [],
       windowSettings: [],
+      backgroundUpdates: [],
       loader: NO_LOADER,
       processes: [],
     };
@@ -718,6 +721,13 @@ export function launchPlanOf(
         : roles
             .filter((role) => role !== 'server')
             .map((role) => windowSettingsOf(profile(role), input.user, input.target.experimental)),
+    backgroundUpdates:
+      input.user === ''
+        ? []
+        : roles.filter((role) => role !== 'server').map((role) => ({
+            path: backgroundUpdatesPathOf(profile(role), input.user, PLAYER_NAME[role]),
+            mode: input.settings.noPause,
+          })),
     // The launch it joins laid its loader down already, and takes it off when it is over.
     loader: addition
       ? NO_LOADER

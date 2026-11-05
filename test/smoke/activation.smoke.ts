@@ -9,6 +9,7 @@ import { analysisOf, pixelAt } from '../../src/mods/texture/textureAnalysis';
 import { DEFAULT_TEXTURE_PROFILE } from '../../src/mods/texture/textureConversion';
 import { assertFontCommandCurrent, loadFontCommand } from '../../src/platform/font/fontCommands';
 import { FontGenerator } from '../../src/platform/font/fontGenerator';
+import { readMachineSettings } from '../../src/platform/machine';
 
 const executeFile = promisify(execFile);
 
@@ -23,6 +24,17 @@ export async function run(): Promise<void> {
   );
 
   await extension.activate();
+  const settings = vscode.workspace.getConfiguration();
+  const previousNoPause = settings.inspect<unknown>('enfusion.launch.noPause')?.globalValue;
+  try {
+    assert.equal(settings.get('enfusion.launch.noPause'), 1, 'background updates default to graphics');
+    for (const mode of [0, 1, 2]) {
+      await settings.update('enfusion.launch.noPause', mode, vscode.ConfigurationTarget.Global);
+      assert.equal((await readMachineSettings()).noPause, mode, 'the launcher reads the selected mode');
+    }
+  } finally {
+    await settings.update('enfusion.launch.noPause', previousNoPause, vscode.ConfigurationTarget.Global);
+  }
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes('enfusion.edds.openPreview'), 'the EDDS preview command is not registered');
   assert.ok(commands.includes('enfusion.texture.convert'), 'the texture conversion command is not registered');

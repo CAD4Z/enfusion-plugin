@@ -33,7 +33,8 @@ import {
   steamCommandOf,
   steamConfigPathOf,
 } from '../../mods/launch/sandbox';
-import { type GameProcess, settleWindowSettings } from './launch';
+import { type BackgroundUpdates } from '../../mods/launch/backgroundUpdates';
+import { type GameProcess, settleWindowSettings, settleBackgroundUpdates } from './launch';
 
 const run = promisify(execFile);
 
@@ -412,8 +413,25 @@ export async function settleBoxedWindowSettings(
   sandbox: Sandbox,
   paths: readonly string[],
 ): Promise<string[]> {
+  return settleWindowSettings([...(await boxedSettingsCopies(sandbox, paths)).values()]);
+}
+
+/** A boxed client reads its own copy of the player profile once it has written one. */
+export async function settleBoxedBackgroundUpdates(
+  sandbox: Sandbox,
+  updates: readonly BackgroundUpdates[],
+): Promise<string[]> {
+  const copies = await boxedSettingsCopies(sandbox, updates.map((update) => update.path));
+  return settleBackgroundUpdates(updates.flatMap((update) => {
+    const copy = copies.get(update.path);
+    return copy === undefined ? [] : [{ path: copy, mode: update.mode }];
+  }));
+}
+
+/** The existing boxed copies, keyed by the paths the launch prepared outside the box. */
+async function boxedSettingsCopies(sandbox: Sandbox, paths: readonly string[]): Promise<Map<string, string>> {
   const root = await boxRoot(sandbox);
-  const copies: string[] = [];
+  const copies = new Map<string, string>();
 
   for (const path of paths) {
     try {
@@ -423,14 +441,14 @@ export async function settleBoxedWindowSettings(
       const real = windowsPath(await realpath(windowsFolder(path)), windowsName(path));
       const copy = inBoxOf(root, real);
       if (copy !== undefined && (await isFile(copy))) {
-        copies.push(copy);
+        copies.set(path, copy);
       }
     } catch {
       // No folder, no copy: the game has not written its settings anywhere yet.
     }
   }
 
-  return settleWindowSettings(copies);
+  return copies;
 }
 
 async function isFile(path: string): Promise<boolean> {
