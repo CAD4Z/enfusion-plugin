@@ -416,6 +416,13 @@
           "scope": "machine",
           "order": 17,
           "markdownDescription": "Where Steam is installed — the folder holding `steam.exe`. Left empty, it is read from the registry. Only the second client uses it: it is the same installation, run sandboxed and signed in as another account."
+        },
+        "enfusion.grafted.loader": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "order": 18,
+          "markdownDescription": "The loader DLL a **Grafted** launch lays beside the diag executable. Grafted is Debug with this file copied, under its own name, into the folder `DayZDiag_x64.exe` is started from, where the game loads it before the copy in System32; once the launch is over it is taken off again, so a Debug or Release launch out of the same folder runs without it. A file of the same name already there with other bytes is not ours: it is neither replaced nor removed, and Grafted refuses to start over it. Keep the loader outside the game folder. Left empty, there is no Grafted launch."
         }
       }
     },
@@ -435,9 +442,10 @@
                 "type": "string",
                 "enum": [
                   "Debug",
-                  "Release"
+                  "Release",
+                  "Grafted"
                 ],
-                "description": "Debug starts the diag build with file patching; Release starts the shipped retail executables. Left out, the build chosen on the status bar is launched."
+                "description": "Debug starts the diag build with file patching; Release starts the shipped retail executables; Grafted is Debug with the loader of enfusion.grafted.loader laid beside the diag build until the launch is over. Left out, the build chosen on the status bar is launched."
               }
             }
           }

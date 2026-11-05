@@ -42,9 +42,9 @@ the extension builds and runs it.
 
 An **Enfusion** container in the Activity Bar lists the mods of the workspace and their addons, in
 the order they build, worked out from `requiredAddons`. At its top, two lists pick the launch
-**target** and the **Debug** or **Release** build; under them, one group of buttons holds **Start**,
-**Add client** and **Build**, and another the work drive tools — **Mount** / **Unmount**, **Link
-mods** and **Workbench**. A button that would only fail is disabled and says why in its tooltip.
+**target** and the **Debug**, **Release** or **Grafted** build; under them, one group of buttons
+holds **Start**, **Add client** and **Build**, and another the work drive tools — **Mount** /
+**Unmount**, **Link mods** and **Workbench**. A button that would only fail is disabled and says why in its tooltip.
 A folder with no mod in it gets **Create Mod** and **Create Workspace** in the middle of the panel
 instead.
 
@@ -60,7 +60,8 @@ instead.
 - **Run and Debug** or the panel's **Start** puts up a client, the server alone, or both, with the
   client joining the server on its own. No `launch.json` is needed.
 - **Debug** runs `DayZDiag_x64.exe` with file patching, straight off your sources; **Release** runs
-  the retail client and server off the packed pbos, the way a player and a host will.
+  the retail client and server off the packed pbos, the way a player and a host will; **Grafted**
+  is Debug with a loader DLL copied beside `DayZDiag_x64.exe` for as long as the launch is up.
 - The script log of the client and the server arrives in the Debug Console as one stream, marked
   `[CLIENT]` and `[SERVER]`.
 - Profiles and the dev mission are layered from the mod's own `Profiles` and `Missions`, in a run
@@ -326,6 +327,7 @@ carries it. All of them can stay empty in the usual case.
 | --- | --- |
 | `enfusion.dayz.path` | DayZ. From the registry and Steam when empty. |
 | `enfusion.dayz.executable` | The diag build a Debug launch starts; `DayZDiag_x64.exe` when empty. |
+| `enfusion.grafted.loader` | The loader DLL a Grafted launch lays beside the diag build and takes off afterwards. |
 | `enfusion.dayzServer.path` | DayZ Server. From Steam when empty. |
 | `enfusion.dayzExperimental.path`, `enfusion.dayzExperimentalServer.path` | DayZ Experimental client and server. From Steam when empty. |
 | `enfusion.dayzTools.path` | DayZ Tools. From the registry and Steam when empty. |

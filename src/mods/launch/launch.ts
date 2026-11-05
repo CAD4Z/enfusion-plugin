@@ -25,7 +25,9 @@
  * started where they are installed and given none of the diag arguments — no mirror is built for
  * it, because a retail game reads its mods out of the pbo that were packed and out of nothing
  * else. Which is the point of having the choice: a launch that loads the built artefact is the
- * only one that says whether the artefact is the mod.
+ * only one that says whether the artefact is the mod. `Grafted` is `Debug` in every one of those
+ * respects, with a loader laid beside the diag executable for as long as it is up — see
+ * `src/mods/launch/loader.ts`.
  *
  * As with a build, the whole of it comes out as a plan — folders, links, copies, command lines —
  * and nothing here goes near a disk or a process. What the disk holds (what is in the game's root,
@@ -38,10 +40,18 @@ import { sameName } from '../config';
 import type { Launch, Run, Target } from '../enf';
 import { windowSettingsOf } from './gameWindow';
 import {
+  type LoaderFact,
+  type LoaderPlan,
+  NO_LOADER,
+  loaderPlanOf,
+  loaderRefusalsOf,
+} from './loader';
+import {
   type GameBuild,
   type GameProgram,
   type GameSide,
   dayzServerRootOf,
+  isDiagBuild,
   missingProgramOf,
 } from '../machine';
 import type { MachineSettings } from '../machine';
@@ -410,6 +420,8 @@ export interface LaunchInput {
    * is: which port was free is a fact about the machine, and a plan does not go and find out.
    */
   readonly debugPorts: Readonly<Record<LaunchRole, number>>;
+  /** What sits where a Grafted launch puts its loader, which a launch of any build is told. */
+  readonly loader: LoaderFact;
   /**
    * The Windows account the game runs as, which is the folder of a profile its display settings
    * are kept in. A fact about the machine like the ports, and handed in the same way.
@@ -462,6 +474,8 @@ export interface LaunchPlan {
    * starts — see `src/mods/gameWindow.ts`.
    */
   readonly windowSettings: readonly string[];
+  /** The loader a Grafted launch lays beside the game, or one left there that is taken off. */
+  readonly loader: LoaderPlan;
   /** The processes to start, in the order they are started: the server before the client. */
   readonly processes: readonly LaunchProcess[];
 }
@@ -615,6 +629,8 @@ export function launchPathsOf(
       ? []
       : loadedNamesOf(target, roles).flatMap((name) => builtPathsOf(target, mods, name));
   const vanilla = vanillaMissionOf(target, settings);
+  // Asked whichever build is launched: one more `stat` is cheaper than threading the build here.
+  const loader = settings.loader === '' ? [] : [settings.loader];
 
   const server =
     roles.includes('server') && targetName !== undefined
@@ -625,7 +641,7 @@ export function launchPathsOf(
         ]
       : [];
 
-  return unique([...built, ...server]);
+  return unique([...built, ...server, ...loader]);
 }
 
 /**
@@ -656,6 +672,7 @@ export function launchPlanOf(
       fresh: [],
       copies: [],
       windowSettings: [],
+      loader: NO_LOADER,
       processes: [],
     };
   }
@@ -663,7 +680,7 @@ export function launchPlanOf(
   // The mirror is what `-filePatching` reads, so a launch that is not file-patching has no use for
   // one. Not merely no use: making it would be several hundred junctions and a folder the size of
   // the installation, laid down for a game that will not look at any of it.
-  const patching = input.build === 'Debug';
+  const patching = isDiagBuild(input.build);
   const filePatching = patching
     ? filePatchingPlanOf({
         root: patched,
@@ -701,6 +718,10 @@ export function launchPlanOf(
         : roles
             .filter((role) => role !== 'server')
             .map((role) => windowSettingsOf(profile(role), input.user, input.target.experimental)),
+    // The launch it joins laid its loader down already, and takes it off when it is over.
+    loader: addition
+      ? NO_LOADER
+      : loaderPlanOf(input.settings, input.build, input.target.experimental, input.loader),
     processes: roles.map((role) =>
       role === 'server'
         ? serverProcessOf(input, profile('server'), mission)
@@ -743,6 +764,12 @@ function refusalsOf(input: LaunchInput, roles: readonly LaunchRole[]): string[] 
 
   if (roles.includes('server')) {
     said.push(...serverRefusalsOf(input));
+  }
+
+  if (input.build === 'Grafted') {
+    said.push(
+      ...loaderRefusalsOf(input.settings, input.target.experimental, input.loader, foundOf(input)),
+    );
   }
 
   said.push(...unquotableOf(input.target));
@@ -1029,7 +1056,7 @@ function serverProcessOf(input: LaunchInput, profile: string, mission: string): 
 
 /** The three the diag build alone understands, and a release launch is given none of. */
 function diagArgumentsOf(input: LaunchInput): readonly string[] {
-  return input.build === 'Debug' ? DIAG_ARGUMENTS : [];
+  return isDiagBuild(input.build) ? DIAG_ARGUMENTS : [];
 }
 
 /**
@@ -1040,7 +1067,7 @@ function diagArgumentsOf(input: LaunchInput): readonly string[] {
  * a retail game started anywhere else is one that cannot find its own root files.
  */
 function workingDirectoryOf(input: LaunchInput, side: GameSide): string {
-  return input.build === 'Debug'
+  return isDiagBuild(input.build)
     ? filePatchingRootOf(input.runRoot)
     : input.game.programs[side].root;
 }
@@ -1066,7 +1093,7 @@ function workingDirectoryOf(input: LaunchInput, side: GameSide): string {
  * though a script log is coming is worse than one that does not.
  */
 function scriptDebugOf(input: LaunchInput, role: LaunchRole): string[] {
-  if (input.build !== 'Debug') {
+  if (!isDiagBuild(input.build)) {
     return [];
   }
 

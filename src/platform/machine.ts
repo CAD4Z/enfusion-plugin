@@ -69,6 +69,7 @@ export async function readMachineSettings(reread = false): Promise<MachineSettin
     dayzExperimental:
       text(SETTING.dayzExperimental) || (await fromSteam(steam, STEAM_APP.dayzExperimental)),
     executable: text(SETTING.executable),
+    loader: text(SETTING.loader),
     // Through Steam alone: DayZ Server's installer writes no key of the kind the client's does,
     // so where it is is what Steam's own list of libraries says. A machine Steam cannot answer for
     // is left empty here, and `dayzServerRootOf` falls back to the folder beside DayZ.

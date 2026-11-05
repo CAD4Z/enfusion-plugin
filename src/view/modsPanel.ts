@@ -483,7 +483,7 @@ function targetPickerOf(
   };
 }
 
-/** And the two builds, which are the same two on every workspace. */
+/** And the builds, which are the same three on every workspace. */
 function buildPickerOf(chosen: GameBuild): PickerView {
   return {
     options: GAME_BUILDS.map((build): ChoiceView => ({ id: build, label: build })),

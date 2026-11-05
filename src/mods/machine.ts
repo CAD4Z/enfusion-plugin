@@ -27,14 +27,21 @@ export const BUILDERS: readonly Builder[] = ['pboProject', 'AddonBuilder'];
  * honours `-filePatching` or carries a script debugger. `Release` is what a player's machine runs:
  * two programs out of two installations, loading the pbo that were actually packed. Debug is what
  * a mod is written under; Release is what says whether what was packed is the same mod.
+ * `Grafted` is Debug with a loader laid beside the diag executable for as long as the launch is up,
+ * for a mod whose native half the loader brings into the game: see `src/mods/launch/loader.ts`.
  */
-export type GameBuild = 'Debug' | 'Release';
+export type GameBuild = 'Debug' | 'Release' | 'Grafted';
 
-export const GAME_BUILDS: readonly GameBuild[] = ['Debug', 'Release'];
+export const GAME_BUILDS: readonly GameBuild[] = ['Debug', 'Release', 'Grafted'];
 
 /** Anything else — an older remembered choice, a hand-edited configuration — is the diag build. */
 export function gameBuildOf(value: unknown): GameBuild {
   return GAME_BUILDS.find((build) => build === value) ?? 'Debug';
+}
+
+/** Whether a build starts the diag executable: Debug does, and so does Grafted, which is Debug. */
+export function isDiagBuild(build: GameBuild): boolean {
+  return build !== 'Release';
 }
 
 /** Everything the machine holds, already resolved: settings first, registry behind them. */
@@ -45,6 +52,8 @@ export interface MachineSettings {
   readonly dayzExperimental: string;
   /** The diag executable, as a name in that folder or as a path of its own. */
   readonly executable: string;
+  /** The DLL a Grafted launch lays beside the diag executable; empty is a machine without one. */
+  readonly loader: string;
   /** The DayZ Server installation; empty is the folder Steam puts it in beside DayZ. */
   readonly dayzServer: string;
   /** The separately installed DayZ Experimental Server application. */
@@ -98,6 +107,7 @@ export const SETTING = {
   dayz: 'enfusion.dayz.path',
   dayzExperimental: 'enfusion.dayzExperimental.path',
   executable: 'enfusion.dayz.executable',
+  loader: 'enfusion.grafted.loader',
   dayzServer: 'enfusion.dayzServer.path',
   dayzExperimentalServer: 'enfusion.dayzExperimentalServer.path',
   dayzTools: 'enfusion.dayzTools.path',
@@ -286,7 +296,7 @@ export function gameProgramOf(
 ): GameProgram {
   const clientRoot = experimental ? settings.dayzExperimental : settings.dayz;
 
-  if (build === 'Debug') {
+  if (isDiagBuild(build)) {
     // The override belongs to the ordinary development installation. An Experimental target is
     // specifically a request for the executable Steam installed into DayZ Exp, so an absolute
     // stable/custom diag path must not quietly win over that target choice.
@@ -342,7 +352,7 @@ export function missingProgramOf(
   program: string,
   experimental = false,
 ): string {
-  if (build === 'Debug') {
+  if (isDiagBuild(build)) {
     if (!experimental) {
       return (
         `${program} is not there. File patching needs the diag build of the game, which comes ` +

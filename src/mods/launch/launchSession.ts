@@ -51,13 +51,21 @@ export interface ActiveLaunch {
   stop(): Promise<readonly unknown[]>;
 }
 
+/**
+ * What is undone once the processes are down, in order: the loader a Grafted launch laid beside
+ * the game. It may fail, and the failure is returned with the rest.
+ */
+export type LaunchUndo = () => Promise<void>;
+
 /** Bundles platform handles into the one value whose ownership a starter can transfer. */
 export function activeLaunchOf(
   games: readonly LaunchGame[],
   listeners: readonly LaunchListener[],
+  afterwards: readonly LaunchUndo[] = [],
 ): ActiveLaunch {
   const ownedGames = [...games];
   const ownedListeners = [...listeners];
+  const ownedAfterwards = [...afterwards];
   const ended = Promise.race(
     ownedGames.map(async (game): Promise<LaunchExit> => ({
       role: game.role,
@@ -69,7 +77,7 @@ export function activeLaunchOf(
   return {
     ended,
     stop: () => {
-      stopping ??= stopAll(ownedGames, ownedListeners);
+      stopping ??= stopAll(ownedGames, ownedListeners, ownedAfterwards);
       return stopping;
     },
   };
@@ -78,6 +86,7 @@ export function activeLaunchOf(
 async function stopAll(
   games: readonly LaunchGame[],
   listeners: readonly LaunchListener[],
+  afterwards: readonly LaunchUndo[],
 ): Promise<readonly unknown[]> {
   const failures: unknown[] = [];
 
@@ -95,6 +104,15 @@ async function stopAll(
   for (const outcome of killed) {
     if (outcome.status === 'rejected') {
       failures.push(outcome.reason);
+    }
+  }
+
+  // After the kills, because what is undone here is what the processes were holding.
+  for (const undo of afterwards) {
+    try {
+      await undo();
+    } catch (error: unknown) {
+      failures.push(error);
     }
   }
 

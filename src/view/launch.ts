@@ -15,6 +15,7 @@
 
 import * as vscode from 'vscode';
 import {
+  type LaunchPlan,
   type LaunchRole,
   type LaunchTarget,
   filePatchingRootOf,
@@ -30,6 +31,7 @@ import {
   type LaunchExit,
   type LaunchGame,
   type LaunchSession,
+  type LaunchUndo,
   LaunchCoordinator,
   activeLaunchOf,
 } from '../mods/launch/launchSession';
@@ -46,6 +48,12 @@ import {
   startGame,
   windowsUser,
 } from '../platform/launch/launch';
+import {
+  LOADER_PATIENCE_MS,
+  putLoader,
+  readLoaderFact,
+  takeOffLoader,
+} from '../platform/launch/loader';
 import { readMachineSettings } from '../platform/machine';
 import { openSandbox, sandboxedGame, settleBoxedWindowSettings } from '../platform/launch/sandbox';
 import {
@@ -499,11 +507,16 @@ export function describeRun(run: LaunchTarget['run']): string {
   }
 }
 
-/** What each build is, in one line: the two differ in which game runs and what it reads. */
+/** What each build is, in one line: they differ in which game runs and what it reads. */
 export function describeBuild(build: GameBuild): string {
-  return build === 'Debug'
-    ? 'the diag build, patched from the sources'
-    : 'the retail build, out of the packed pbo';
+  switch (build) {
+    case 'Debug':
+      return 'the diag build, patched from the sources';
+    case 'Release':
+      return 'the retail build, out of the packed pbo';
+    case 'Grafted':
+      return 'the diag build, patched from the sources, with the loader beside it';
+  }
 }
 
 async function pick(targets: readonly LaunchTarget[]): Promise<LaunchTarget | undefined> {
@@ -569,6 +582,7 @@ class Launcher {
     signal: AbortSignal,
   ): Promise<LaunchAttempt> {
     const games: LaunchGame[] = [];
+    const afterwards: LaunchUndo[] = [];
     let listening: readonly ScriptDebugPort[] = [];
 
     signal.throwIfAborted();
@@ -599,13 +613,14 @@ class Launcher {
         localAppData(),
         launchWorkspace(),
       );
-      const [drive, game, present, found] = await Promise.all([
+      const [drive, game, present, found, loader] = await Promise.all([
         readWorkDrive(settings),
         readGameRoot(settings, build, target.experimental),
         readLinkFacts(filePatchingRootOf(runRoot)),
         // What the plan wants a yes or a no about — the pbo, the `server.cfg`, the mission — asked
         // for by the plan itself, so that the two can never go looking at different paths.
         readFound(launchPathsOf(target, mods, settings)),
+        readLoaderFact(settings, target.experimental),
       ]);
       signal.throwIfAborted();
 
@@ -624,6 +639,7 @@ class Launcher {
         present,
         found,
         debugPorts: portsOf(listening),
+        loader,
         user: windowsUser(),
       });
 
@@ -648,6 +664,9 @@ class Launcher {
         return { kind: 'refused', message: `${target.id} puts nothing up.` };
       }
 
+      signal.throwIfAborted();
+      await this.settleLoader(plan.loader, afterwards, say);
+
       for (const process_ of plan.processes) {
         signal.throwIfAborted();
         const command = `${process_.program} ${process_.arguments.join(' ')}`;
@@ -657,10 +676,47 @@ class Launcher {
       }
 
       signal.throwIfAborted();
-      return { kind: 'started', launch: activeLaunchOf(games, listening) };
+      return { kind: 'started', launch: activeLaunchOf(games, listening, afterwards) };
     } catch (error: unknown) {
-      await this.rollback(games, listening);
+      await this.rollback(games, listening, afterwards);
       throw error;
+    }
+  }
+
+  /**
+   * The loader of a Grafted launch laid beside the game, with its taking off handed to the launch;
+   * or one an earlier Grafted launch left there taken off before a launch of another build.
+   *
+   * One left there that cannot be taken off is held by a game still up from another window, and
+   * this launch loads it too — which is said, and the launch goes ahead.
+   */
+  private async settleLoader(
+    loader: LaunchPlan['loader'],
+    afterwards: LaunchUndo[],
+    say: (text: string) => void,
+  ): Promise<void> {
+    const stale = loader.stale;
+    if (stale !== undefined) {
+      try {
+        await takeOffLoader(stale);
+        this.log.info(`launch: took off the loader an earlier Grafted launch left at ${stale}`);
+      } catch (error: unknown) {
+        this.warn(
+          [
+            `The loader a Grafted launch left at ${stale} could not be taken off ` +
+              `(${messageOf(error)}), so this launch loads it as well.`,
+          ],
+          say,
+        );
+      }
+    }
+
+    const put = loader.put;
+    if (put !== undefined) {
+      await putLoader(put);
+      afterwards.push(() => takeOffLoader(put.to, LOADER_PATIENCE_MS));
+      this.log.info(`launch: the loader is at ${put.to} until the launch is over`);
+      say(`Loader: ${put.to}`);
     }
   }
 
@@ -728,11 +784,12 @@ class Launcher {
         localAppData(),
         launchWorkspace(),
       );
-      const [drive, game, present, found] = await Promise.all([
+      const [drive, game, present, found, loader] = await Promise.all([
         readWorkDrive(settings),
         readGameRoot(settings, build, target.experimental),
         readLinkFacts(filePatchingRootOf(runRoot)),
         readFound(launchPathsOf(target, mods, settings)),
+        readLoaderFact(settings, target.experimental),
       ]);
       signal.throwIfAborted();
 
@@ -750,6 +807,7 @@ class Launcher {
           present,
           found,
           debugPorts: portsOf(listening),
+          loader,
           user: windowsUser(),
         },
         ['client2'],
@@ -816,8 +874,9 @@ class Launcher {
   private async rollback(
     games: readonly LaunchGame[],
     listening: readonly ScriptDebugPort[],
+    afterwards: readonly LaunchUndo[] = [],
   ): Promise<void> {
-    for (const failure of await activeLaunchOf(games, listening).stop()) {
+    for (const failure of await activeLaunchOf(games, listening, afterwards).stop()) {
       this.log.error(`launch cleanup failed: ${messageOf(failure)}`);
     }
   }

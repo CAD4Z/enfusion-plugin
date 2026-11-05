@@ -40,6 +40,41 @@ test('an active launch ends with its first process and stops every resource once
   assert.equal(client.kills, 1);
 });
 
+/** What is undone afterwards is what the processes were holding, so it waits for the kills. */
+test('an active launch undoes what it laid down once, after its processes are killed', async () => {
+  const said: string[] = [];
+  const killing: LaunchGame = {
+    role: 'client',
+    exited: new Promise(() => undefined),
+    kill: () => {
+      said.push('killed');
+      return Promise.resolve();
+    },
+  };
+  const active = activeLaunchOf(
+    [killing],
+    [],
+    [
+      () => {
+        said.push('first');
+        return Promise.reject(new Error('still held'));
+      },
+      () => {
+        said.push('second');
+        return Promise.resolve();
+      },
+    ],
+  );
+
+  const [failures] = await Promise.all([active.stop(), active.stop()]);
+
+  assert.deepEqual(said, ['killed', 'first', 'second']);
+  assert.deepEqual(
+    failures.map((failure) => (failure as Error).message),
+    ['still held'],
+  );
+});
+
 test('the coordinator gives every entry point one workspace-wide launch slot', async () => {
   const coordinator = new LaunchCoordinator();
   const first = coordinator.session(events());

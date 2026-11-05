@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { filePatchingPlanOf } from '../../../src/mods/launch/launch';
+import { NO_LOADER } from '../../../src/mods/launch/loader';
 import { modNameOf } from '../../../src/mods/modName';
 import { samePath } from '../../../src/mods/paths';
 import { prepareLaunch, readLinkFacts } from '../../../src/platform/launch/launch';
@@ -77,6 +78,7 @@ test('a launch after a mod moved links it where it is now', WINDOWS_ONLY, async 
       fresh: [],
       copies: [],
       windowSettings: [],
+      loader: NO_LOADER,
       processes: [],
     });
 

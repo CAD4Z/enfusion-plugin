@@ -173,12 +173,12 @@ a font receives its recipe; its resource name is relative to the discovered root
 ## The Mods panel
 
 The Activity Bar gains an **Enfusion** container with a **Mods** panel. Along its top are two lists
-saying what the next launch is — which **target**, and whether it is a **Debug** or a **Release**
-build of the game — and under them two groups of buttons for everything at once. The first is the
-launch and the build: **Start** puts the game up, **Add client** adds a second client to the launch
-that is up, **Build** builds the workspace. The second is the workspace's tools: one button that
-mounts the work drive or unmounts it, whichever it is, one that links the mods onto it, and one
-that opens Workbench. A button that would only fail is disabled and says why in its tooltip — an
+saying what the next launch is — which **target**, and whether it is a **Debug**, a **Release** or a
+**Grafted** build of the game — and under them two groups of buttons for everything at once. The
+first is the launch and the build: **Start** puts the game up, **Add client** adds a second client
+to the launch that is up, **Build** builds the workspace. The second is the workspace's tools: one
+button that mounts the work drive or unmounts it, whichever it is, one that links the mods onto it,
+and one that opens Workbench. A button that would only fail is disabled and says why in its tooltip — an
 untrusted workspace and no launch to join included — so the reason is there before the press
 rather than after it. Below the row is
 `workspace.enf` and the mods under it, each mod with its addons in the order they will be built.
@@ -553,7 +553,7 @@ wanted is taken off, and whatever the game itself wrote into the working directo
 not touched at all. A launch refuses to start where the work drive is not mounted, or where the
 program it would start is not there.
 
-### Debug and Release
+### Debug, Release and Grafted
 
 Which program that is, is what **Debug** and **Release** decide. Debug is everything above: one
 `DayZDiag_x64.exe` playing both parts, started in the mirror, given `-filePatching`,
@@ -568,6 +568,17 @@ it at all, because a retail game reads its mods out of the packed pbo and out of
 is the whole point of having the choice: Debug is what a mod is written under, and Release is the
 only launch that says whether what was packed is the same mod. The script log goes with the
 debugger, so a Release console carries what the processes print and no `SCRIPT` channel.
+
+**Grafted** is Debug and one thing more: a loader, for a mod with a native half that a DLL brings
+into the game. `enfusion.grafted.loader` names that DLL, and before the first process starts it is
+copied, under its own name, into the folder the diag executable is started from — the first place
+Windows looks for a library the executable imports — so the client and the server both load it.
+Once the launch is over, by **Stop** or by the game going away, the copy is taken off again, and a
+Debug or Release launch out of the same folder runs without it. The copy is known by its bytes:
+one with the loader's bytes that a launch finds there is a copy an earlier Grafted launch did not
+get to take off, and whichever launch finds it takes it off; a file of the same name with other
+bytes is somebody else's, is never replaced or removed, and Grafted refuses to start over it. For
+the same reason the loader is kept outside the game folder.
 
 ### DayZ Server
 

@@ -535,6 +535,7 @@ function settings(over: Partial<MachineSettings> = {}): MachineSettings {
     dayz: 'F:\\DayZ',
     dayzExperimental: 'F:\\DayZ Exp',
     executable: '',
+    loader: '',
     dayzServer: '',
     dayzExperimentalServer: '',
     dayzTools: TOOLS,

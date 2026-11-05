@@ -7,6 +7,7 @@ import {
   environmentOf,
   environmentPaths,
   dayzServerRootOf,
+  gameBuildOf,
   gameProgramOf,
   isWanting,
   missingProgramOf,
@@ -26,6 +27,7 @@ const SETTINGS: MachineSettings = {
   dayz: DAYZ,
   dayzExperimental: DAYZ_EXPERIMENTAL,
   executable: '',
+  loader: '',
   dayzServer: '',
   dayzExperimentalServer: '',
   dayzTools: 'D:\\SteamLibrary\\steamapps\\common\\DayZ Tools',
@@ -247,6 +249,24 @@ test('a Debug launch is one diag executable playing both parts', () => {
     gameProgramOf(SETTINGS, 'Debug', 'server'),
     gameProgramOf(SETTINGS, 'Debug', 'client'),
   );
+});
+
+/** Grafted is Debug with a loader beside it, and the loader changes nothing about the program. */
+test('a Grafted launch starts what a Debug launch starts', () => {
+  for (const side of ['client', 'server'] as const) {
+    assert.deepEqual(gameProgramOf(SETTINGS, 'Grafted', side), gameProgramOf(SETTINGS, 'Debug', side));
+    assert.deepEqual(
+      gameProgramOf(SETTINGS, 'Grafted', side, true),
+      gameProgramOf(SETTINGS, 'Debug', side, true),
+    );
+  }
+
+  assert.equal(
+    missingProgramOf('Grafted', 'server', 'DayZDiag_x64.exe'),
+    missingProgramOf('Debug', 'server', 'DayZDiag_x64.exe'),
+  );
+  assert.equal(gameBuildOf('Grafted'), 'Grafted');
+  assert.equal(gameBuildOf('Profile'), 'Debug');
 });
 
 test('a Release launch is the two programs a player and a host run, out of their own folders', () => {

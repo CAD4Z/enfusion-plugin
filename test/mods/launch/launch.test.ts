@@ -6,6 +6,7 @@ import {
   type GameEntry,
   type LaunchInput,
   type LaunchMod,
+  type LaunchPlan,
   type LaunchTarget,
   type TargetSource,
   filePatchingPlanOf,
@@ -15,6 +16,7 @@ import {
   targetById,
   targetsOf,
 } from '../../../src/mods/launch/launch';
+import { NO_LOADER } from '../../../src/mods/launch/loader';
 import type { GameBuild, MachineSettings } from '../../../src/mods/machine';
 import { modNameOf } from '../../../src/mods/modName';
 import type { LinkFact } from '../../../src/mods/workDrive';
@@ -89,6 +91,7 @@ test('a client target comes out as the run folder, its links and one command lin
       { from: `${MOD_A.root}\\Profiles\\Client`, to: `${RUN}\\profiles\\ModA\\client` },
     ],
     windowSettings: [`${RUN}\\profiles\\ModA\\client\\Users\\dev\\DayZ.cfg`],
+    loader: NO_LOADER,
     processes: [
       {
         role: 'client',
@@ -234,6 +237,108 @@ test('a Release target starts the retail pair where they are installed, and patc
       cwd: GAME,
     },
   ]);
+});
+
+/** The DLL a Grafted launch lays beside the game, kept where the game folder is not. */
+const LOADER = 'C:\\Tools\\Loader\\loader.dll';
+const LAID = `${GAME}\\loader.dll`;
+
+/**
+ * Grafted is Debug and something more, so it is compared against Debug whole: the same mirror, the
+ * same command lines, the same folders, and the loader beside the diag executable on top.
+ */
+test('a Grafted launch is the Debug launch with the loader laid beside the diag executable', () => {
+  const both = target({ run: 'both' });
+  const loaded = settings({ loader: LOADER });
+  const debug = launchPlanOf(input({ target: both, settings: loaded }));
+  const grafted = launchPlanOf(input({ build: 'Grafted', target: both, settings: loaded }));
+
+  assert.deepEqual(grafted.refusals, []);
+  assert.deepEqual(grafted.loader, { put: { from: LOADER, to: LAID }, stale: undefined });
+  assert.deepEqual({ ...grafted, loader: NO_LOADER }, debug);
+});
+
+/** Every reason the loader cannot be laid down stops the launch before anything is made. */
+test('a Grafted launch refuses without a loader it can lay down and take off again', () => {
+  const grafted = (over: Partial<LaunchInput>): LaunchPlan =>
+    launchPlanOf(input({ build: 'Grafted', ...over }));
+  const loaded = settings({ loader: LOADER });
+
+  assert.match(grafted({}).refusals.join(' '), /none is named: point enfusion\.grafted\.loader/);
+  assert.match(
+    grafted({ settings: loaded, found: [] }).refusals.join(' '),
+    /nothing is at C:\\Tools\\Loader\\loader\.dll/,
+  );
+  // The file beside the game itself would be deleted once the launch is over.
+  assert.match(
+    grafted({ settings: settings({ loader: LAID.toLowerCase() }) }).refusals.join(' '),
+    /the file beside the game itself/,
+  );
+  // Somebody else's file of the same name is neither overwritten nor removed.
+  const other = grafted({ settings: loaded, loader: 'other' });
+  assert.match(other.refusals.join(' '), /is not the loader enfusion\.grafted\.loader names/);
+  assert.deepEqual(other.processes, []);
+  assert.deepEqual(other.loader, NO_LOADER);
+
+  // The loader already there, from a launch that could not take it off, is laid down over itself.
+  assert.deepEqual(grafted({ settings: loaded, loader: 'loader' }).refusals, []);
+});
+
+/**
+ * The loader is only ever there while a Grafted launch is up, so one a launch finds there was left
+ * behind — and the game a Debug or a Release launch starts out of that folder would load it.
+ */
+test('a launch of another build takes off the loader a Grafted launch left, and nothing else', () => {
+  const loaded = settings({ loader: LOADER });
+
+  for (const build of ['Debug', 'Release'] as const) {
+    assert.deepEqual(launchPlanOf(input({ build, settings: loaded, loader: 'loader' })).loader, {
+      put: undefined,
+      stale: LAID,
+    });
+    assert.deepEqual(launchPlanOf(input({ build, settings: loaded, loader: 'other' })).loader, NO_LOADER);
+    assert.deepEqual(launchPlanOf(input({ build, settings: loaded })).loader, NO_LOADER);
+  }
+
+  // With the setting naming the file beside the game, that file is the only copy of the loader.
+  const itself = settings({ loader: LAID });
+  assert.deepEqual(launchPlanOf(input({ settings: itself, loader: 'loader' })).loader, NO_LOADER);
+});
+
+test('the loader goes beside whichever diag executable the launch starts', () => {
+  const experimental = launchPlanOf(
+    input({
+      build: 'Grafted',
+      target: target({ experimental: true }),
+      settings: settings({ loader: LOADER, executable: 'D:\\Diag\\DayZDiag_x64.exe' }),
+    }),
+  );
+  const elsewhere = launchPlanOf(
+    input({
+      build: 'Grafted',
+      settings: settings({ loader: LOADER, executable: 'D:\\Diag\\DayZDiag_x64.exe' }),
+    }),
+  );
+
+  // An Experimental target ignores the stable override, and so does its loader.
+  assert.equal(
+    experimental.loader.put?.to,
+    'D:\\SteamLibrary\\steamapps\\common\\DayZ Exp\\loader.dll',
+  );
+  assert.equal(elsewhere.loader.put?.to, 'D:\\Diag\\loader.dll');
+});
+
+/** A second client joins a launch whose loader is already down, and is taken off by that launch. */
+test('a second client of a Grafted launch lays no loader of its own', () => {
+  const plan = launchPlanOf(
+    input({ build: 'Grafted', settings: settings({ loader: LOADER }), loader: 'loader' }),
+    ['client2'],
+  );
+
+  assert.deepEqual(plan.refusals, []);
+  assert.deepEqual(plan.loader, NO_LOADER);
+  assert.equal(plan.processes[0]?.program, DIAG);
+  assert.ok(plan.processes[0]?.arguments.includes('-filePatching'));
 });
 
 /** The second client follows the choice like the first: it is the same client, in a sandbox. */
@@ -1372,6 +1477,7 @@ function input(
     present: new Map(),
     found: launchPathsOf(chosen, mods, over.settings ?? settings()),
     debugPorts: { client: 41000, server: 41001, client2: 41002 },
+    loader: 'none',
     user: 'dev',
     ...over,
     game: {
@@ -1389,7 +1495,7 @@ function input(
 
 /** What the machine would resolve for that build, which is what a launch is planned against. */
 function programs(build: GameBuild): LaunchInput['game']['programs'] {
-  return build === 'Debug'
+  return build !== 'Release'
     ? {
         client: { root: GAME, name: 'DayZDiag_x64.exe', path: DIAG, present: true },
         server: { root: GAME, name: 'DayZDiag_x64.exe', path: DIAG, present: true },
@@ -1463,6 +1569,7 @@ function settings(over: Partial<MachineSettings> = {}): MachineSettings {
     dayz: GAME,
     dayzExperimental: 'D:\\SteamLibrary\\steamapps\\common\\DayZ Exp',
     executable: '',
+    loader: '',
     dayzServer: SERVER_GAME,
     dayzExperimentalServer: 'D:\\SteamLibrary\\steamapps\\common\\DayZ Server Exp',
     dayzTools: 'F:\\DayZ Tools',
