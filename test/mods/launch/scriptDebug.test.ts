@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   type ScriptDebugSaid,
+  scriptDebugHex,
   scriptDebugNoteOf,
   scriptDebugRead,
   scriptDebugSaidOf,
@@ -32,11 +33,11 @@ function attach(pid: number): Uint8Array {
   return frame(1, 4, bytesOf((view) => view.setUint32(0, pid, true), 4));
 }
 
-function log(text: string): Uint8Array {
+function log(text: string, command = 20): Uint8Array {
   const body = new TextEncoder().encode(text);
 
   return frame(
-    20,
+    command,
     0,
     bytesOf(
       (view, bytes) => {
@@ -204,11 +205,38 @@ test('a frame split anywhere is one frame once the rest of it has arrived', () =
  * having gone — it carries on running and opens another connection.
  */
 test('a frame this does not read ends the reading rather than being skipped', () => {
-  const read = scriptDebugRead(joined(log('before\n'), frame(19, 0, new Uint8Array(4))));
+  const unknown = frame(19, 0, new Uint8Array([1, 2, 3, 4]));
+  const read = scriptDebugRead(joined(log('before\n'), unknown));
 
   assert.deepEqual(read.said, [
     { kind: 'log', text: 'before\n' },
-    { kind: 'unreadable', command: 19 },
+    { kind: 'unreadable', command: 19, sample: unknown },
+  ] satisfies ScriptDebugSaid[]);
+  assert.equal(read.rest.byteLength, 0);
+});
+
+/** The bytes of a frame nobody has measured yet are what measuring it starts from. */
+test('a frame this does not read is kept as a sample of its first bytes, hex four to a group', () => {
+  const long = new Uint8Array(400).map((_, i) => i % 256);
+  const said = scriptDebugRead(frame(99, 0, long)).said[0];
+
+  assert.equal(said?.kind, 'unreadable');
+  assert.equal(said?.kind === 'unreadable' ? said.sample.byteLength : 0, 160);
+  assert.equal(scriptDebugHex(new Uint8Array([24, 0, 0, 0, 0, 0, 0, 0, 0xab])), '18000000 00000000 ab');
+});
+
+/**
+ * The second log frame is read as the first. Ending the reading on it had the game connect again
+ * every three seconds, announcing every module each time - a frame of the game held each time.
+ */
+test('a line frame is a log line, and the reading goes on past it', () => {
+  const read = scriptDebugRead(
+    joined(log('SCRIPT       : [MODA::BOOT] NOTICE: a frame of 127 ms\n', 24), log('after\n')),
+  );
+
+  assert.deepEqual(read.said, [
+    { kind: 'log', text: 'SCRIPT       : [MODA::BOOT] NOTICE: a frame of 127 ms\n' },
+    { kind: 'log', text: 'after\n' },
   ] satisfies ScriptDebugSaid[]);
   assert.equal(read.rest.byteLength, 0);
 });
@@ -218,14 +246,16 @@ test('a log frame that says it is longer than any log ends the reading', () => {
   const bytes = frame(20, 0, bytesOf((view) => view.setInt32(0, 0x7fffffff, true), 4));
 
   assert.deepEqual(scriptDebugRead(bytes).said, [
-    { kind: 'unreadable', command: 20 },
+    { kind: 'unreadable', command: 20, sample: bytes },
   ] satisfies ScriptDebugSaid[]);
 });
 
 /** And a known command whose header says something the engine never says is not that command. */
 test('a frame whose length is not the one that command carries is not read as that command', () => {
-  assert.deepEqual(scriptDebugRead(frame(1, 8, new Uint8Array(8))).said, [
-    { kind: 'unreadable', command: 1 },
+  const bytes = frame(1, 8, new Uint8Array(8));
+
+  assert.deepEqual(scriptDebugRead(bytes).said, [
+    { kind: 'unreadable', command: 1, sample: bytes },
   ] satisfies ScriptDebugSaid[]);
 });
 

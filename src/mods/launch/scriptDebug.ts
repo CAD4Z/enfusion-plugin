@@ -25,19 +25,25 @@
  *     VARIABLES := 7   length 0   count:i32le  count × (12 bytes, name length at +8 as u16le,
  *                                 then that many bytes)
  *     LOG       := 20  length 0   count:i32le  text:count bytes, ending in a null
+ *     LINE      := 24  length 0   count:i32le  text:count bytes
+ *
+ * `LINE` is a `LOG` under another number, and one the reading used to end on: the game sends some of
+ * its script lines that way, and each one ended the connection. The game connected again three
+ * seconds later and announced every loaded module anew, which held one frame of the game for over a
+ * hundred milliseconds every three seconds, for as long as it ran.
  *
  * `length` is only what the engine's own reader skips a command it does not know by, and the
  * engine mostly writes zero into it and says how long the frame is again inside the body. So every
  * frame is measured by its own shape rather than by that number, and only the callstack — which
  * fills it in honestly — is taken at its word.
  *
- * Of those, three are worth anything here. `ATTACH` says which process is talking, `LOG` is the
- * whole point, and `CALLSTACK` is the one to be afraid of: the game sends it when it has stopped
+ * Of those, three are worth anything here. `ATTACH` says which process is talking, `LOG` and `LINE`
+ * are the whole point, and `CALLSTACK` is the one to be afraid of: the game sends it when it has stopped
  * at a breakpoint, and then waits to be told to carry on. We set no breakpoints, so it should
  * never arrive — and if it does, the socket is closed, which the game reads as the debugger having
  * gone and is its way out. The rest are measured, skipped, and never spoken of.
  *
- * Anything that is not one of the six ends the reading rather than being skipped: a frame we
+ * Anything that is not one of the seven ends the reading rather than being skipped: a frame we
  * cannot measure is a stream we can no longer find our place in, and printing the wreckage of a
  * mis-parse into a developer's console is worse than saying we stopped. Closing is safe there too.
  *
@@ -80,9 +86,17 @@ const COMMAND = {
   callstack: 6,
   variables: 7,
   log: 20,
+  line: 24,
 } as const;
 
 const HEADER = 8;
+
+/**
+ * How many bytes of a frame this cannot read are kept to be shown: its header and enough after it
+ * to see where it ends and what comes next, which is how every frame here was measured the first
+ * time.
+ */
+const SAMPLE = 160;
 
 /**
  * What a count in a frame may be before the frame is treated as wreckage rather than as data.
@@ -110,10 +124,10 @@ export type ScriptDebugSaid =
    */
   | { readonly kind: 'halted' }
   /**
-   * A frame this does not know how to measure. The reading is over: the socket is closed, and the
-   * game carries on and connects again.
+   * A frame this does not know how to measure, and its first bytes from the header on. The reading
+   * is over: the socket is closed, and the game carries on and connects again.
    */
-  | { readonly kind: 'unreadable'; readonly command: number };
+  | { readonly kind: 'unreadable'; readonly command: number; readonly sample: Uint8Array };
 
 /** What one read of the socket amounted to, and what has to be read again with more after it. */
 export interface ScriptDebugRead {
@@ -142,8 +156,10 @@ export function scriptDebugRead(bytes: Uint8Array): ScriptDebugRead {
     }
 
     if (span === 'unreadable') {
+      const sample = bytes.slice(at, Math.min(bytes.byteLength, at + SAMPLE));
+
       return {
-        said: [...said, { kind: 'unreadable', command: view.getInt32(at, true) }],
+        said: [...said, { kind: 'unreadable', command: view.getInt32(at, true), sample }],
         rest: empty(),
       };
     }
@@ -184,6 +200,7 @@ function spanAt(view: DataView, end: number, at: number): number | 'short' | 'un
     case COMMAND.variables:
       return length === 0 ? variablesSpanAt(view, end, body) : 'unreadable';
     case COMMAND.log:
+    case COMMAND.line:
       return length === 0 ? countedSpanAt(view, end, body, MOST.text) : 'unreadable';
     default:
       return 'unreadable';
@@ -285,7 +302,8 @@ function heardAt(bytes: Uint8Array, view: DataView, at: number): ScriptDebugSaid
   switch (view.getInt32(at, true)) {
     case COMMAND.attach:
       return { kind: 'attached', pid: view.getUint32(at + HEADER, true) };
-    case COMMAND.log: {
+    case COMMAND.log:
+    case COMMAND.line: {
       const from = at + HEADER + 4;
 
       return { kind: 'log', text: TEXT.decode(bytes.subarray(from, from + view.getInt32(at + HEADER, true))) };
@@ -295,6 +313,20 @@ function heardAt(bytes: Uint8Array, view: DataView, at: number): ScriptDebugSaid
     default:
       return undefined;
   }
+}
+
+/**
+ * Bytes as hex, four to a group, as the protocol's fields come: a sample a frame can be measured off
+ * by eye.
+ */
+export function scriptDebugHex(bytes: Uint8Array): string {
+  const groups: string[] = [];
+
+  for (let at = 0; at < bytes.byteLength; at += 4) {
+    groups.push(Array.from(bytes.subarray(at, at + 4), (b) => b.toString(16).padStart(2, '0')).join(''));
+  }
+
+  return groups.join(' ');
 }
 
 /** Lenient on purpose: a log line is not worth losing over one byte the engine wrote in ANSI. */

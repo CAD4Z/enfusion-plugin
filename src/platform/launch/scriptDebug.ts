@@ -21,6 +21,7 @@ import type { LaunchRole } from '../../mods/launch/launch';
 import {
   FORCED_SCRIPT_DEBUG_PORT,
   type ScriptDebugSaid,
+  scriptDebugHex,
   scriptDebugRead,
 } from '../../mods/launch/scriptDebug';
 
@@ -245,7 +246,7 @@ function tell(said: ScriptDebugSaid, role: LaunchRole, handler: ScriptDebugHandl
       handler.note(
         role,
         `the script debugger sent frame ${said.command}, which this does not read; the connection ` +
-          'was dropped and the game will open another',
+          `was dropped and the game will open another. Its first bytes: ${scriptDebugHex(said.sample)}`,
       );
       return false;
   }
