@@ -135,9 +135,14 @@ test('AddonBuilder empties its folder of the addon before it packs from it', () 
   assert.ok(command.includes(' -clear '), command);
 });
 
-/** A source model copied as it is would take the place of the one Binarize made of it. */
-test('AddonBuilder copies no model as it is, and pboProject is written nothing at all', () => {
+/**
+ * A source model copied as it is would take the place of the one Binarize made of it, and a stale
+ * `config.bin` the place of the config. A mod's own binary data is copied, under `*.dat`.
+ */
+test('AddonBuilder copies no model or config.bin as it is, and pboProject is written nothing at all', () => {
   assert.ok(!ADDON_BUILDER_INCLUDE.includes('*.p3d'));
+  assert.ok(!ADDON_BUILDER_INCLUDE.includes('*.bin'));
+  assert.ok(ADDON_BUILDER_INCLUDE.includes('*.dat'));
   assert.deepEqual(packOf(buildPlanOf([job()], settings())).files, []);
 });
 

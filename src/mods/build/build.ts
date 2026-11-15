@@ -258,12 +258,15 @@ export const DEFAULT_EXCLUDE: readonly string[] = [
  *
  * On it is every type the game reads out of a pbo that Binarize does not make: scripts, the
  * interface and its fonts, the textures and materials a config names where no model does,
- * particles, sounds, animations and the data files a mod reads. `*.txt` is there because pboProject
- * packs every one whatever its list says, and changing builders should not lose a file.
+ * particles, sounds, animations and the data files a mod reads - text, and `*.dat` for a file of its
+ * own binary format. `*.txt` is there because pboProject packs every one whatever its list says, and
+ * changing builders should not lose a file.
  *
- * Two kinds are left off on purpose. Models, because a file copied as it is takes the place of what
- * Binarize made of it, and a source model is not what the game loads. And the config's includes,
- * because AddonBuilder binarises the config, which resolves them into it at pack time.
+ * Three kinds are left off on purpose. Models, because a file copied as it is takes the place of what
+ * Binarize made of it, and a source model is not what the game loads. The config's includes,
+ * because AddonBuilder binarises the config, which resolves them into it at pack time. And `*.bin`,
+ * because a `config.bin` left in the sources would be copied over the one AddonBuilder made of the
+ * config - which is why a mod's own binary data goes in `*.dat`.
  */
 export const ADDON_BUILDER_INCLUDE: readonly string[] = [
   '*.c',
@@ -287,6 +290,7 @@ export const ADDON_BUILDER_INCLUDE: readonly string[] = [
   '*.xml',
   '*.json',
   '*.txt',
+  '*.dat',
 ];
 
 /** The folder of the built mod the pbo go into, which is the one `-mod=` is pointed at. */
