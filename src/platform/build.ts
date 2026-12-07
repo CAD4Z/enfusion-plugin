@@ -23,6 +23,7 @@ import type {
   BuildStep,
   CopyStep,
   PackStep,
+  PackingLog,
   SignStep,
   TidyStep,
 } from '../mods/build/build';
@@ -110,7 +111,6 @@ async function pack(step: PackStep, cancelled: () => boolean): Promise<StepOutco
       await mkdir(windowsFolder(file.path), { recursive: true });
       await writeFile(file.path, file.content);
     }
-    await remove(step.stale);
   } catch (error: unknown) {
     // A mods directory on a disk that is not there, or one nobody may write to. Worth saying as
     // itself: running the builder into it would fail for a reason nothing would name.
@@ -123,6 +123,7 @@ async function pack(step: PackStep, cancelled: () => boolean): Promise<StepOutco
   }
 
   let log = '';
+  let held: string | undefined;
 
   for (let attempt = 1; attempt <= step.attempts; attempt += 1) {
     if (attempt > 1) {
@@ -133,20 +134,40 @@ async function pack(step: PackStep, cancelled: () => boolean): Promise<StepOutco
       await pause(step.pauseMs);
     }
 
+    // Taken off by every attempt rather than once before them: an old pbo the game still has open
+    // cannot be, and the pause before the next attempt is what gives the game time to let go of it.
+    try {
+      await remove(step.stale);
+      held = undefined;
+    } catch (error: unknown) {
+      held = messageOf(error);
+      continue;
+    }
+
     // Only what the builder appends this run is this addon's, where it appends at all — and where
     // it rewrites the file instead, only a file it has actually rewritten is this run's at all.
     // A builder that never started leaves the log some earlier run wrote, and reading that would
     // report a build that never happened by the words of one that did.
-    const from = step.log.appends ? await sizeOf(step.log.path) : 0;
-    const before = await writtenAt(step.log.path);
+    const before = await markOf(step.log.path);
 
     await runBuilder(step.command);
 
-    log = (await writtenAt(step.log.path)) === before ? '' : await readFrom(step.log.path, from);
+    log = await writtenSince(step.log, before);
 
     if (await exists(step.pbo)) {
       return { step, state: 'done', log, failure: undefined };
     }
+  }
+
+  if (held !== undefined) {
+    return {
+      step,
+      state: 'failed',
+      log: '',
+      failure:
+        `${step.subject} was not built: the old pbo could not be taken off (${held}). Close ` +
+        'what has it open — the game, as often as not — and build again.',
+    };
   }
 
   return {
@@ -291,13 +312,52 @@ async function entriesOf(folder: string): Promise<string[]> {
   }
 }
 
+/** A log as it stood at one moment: which file it was, how long, and when last written. */
+interface LogMark {
+  /** The file's own number on its volume, which a file made in its place does not keep. */
+  readonly file: bigint;
+  readonly size: number;
+  readonly written: bigint;
+}
+
+/** The log as it stands, or undefined where there is none. */
+async function markOf(path: string): Promise<LogMark | undefined> {
+  try {
+    const stats = await stat(path, { bigint: true });
+    return { file: stats.ino, size: Number(stats.size), written: stats.mtimeNs };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the builder wrote to its log since the mark: nothing where the log is the one marked and
+ * unwritten since, the part past the mark where the builder appends, and the whole of it otherwise.
+ *
+ * A log that is not the file marked was rolled over during the run — AddonBuilder moves the file
+ * aside at its first write of a new day — and all of what it holds is this run's. Which file it is
+ * is asked of the file's number rather than read off its length: the new one can outgrow the old
+ * one in a single run, and its creation time is no help either, since Windows hands a file made
+ * where one was just moved away the creation time of the one that left.
+ */
+async function writtenSince(log: PackingLog, before: LogMark | undefined): Promise<string> {
+  const after = await markOf(log.path);
+  if (after === undefined) {
+    return '';
+  }
+
+  const same = before?.file === after.file && after.size >= before.size;
+  if (same && before.written === after.written) {
+    return '';
+  }
+
+  return readFrom(log.path, log.appends && same ? before.size : 0);
+}
+
 /**
  * What the log holds past the offset given. Read as it comes: a builder writes in whatever the
  * machine's code page is, and the part that matters — a path, a line number — is plain ASCII
  * either way.
- *
- * A log shorter than the offset was rolled over during the run — AddonBuilder moves the file aside
- * at its first write of a new day — and all of what it holds is this run's.
  */
 async function readFrom(path: string, from: number): Promise<string> {
   let file;
@@ -321,23 +381,6 @@ async function readFrom(path: string, from: number): Promise<string> {
     return '';
   } finally {
     await file?.close();
-  }
-}
-
-/** When the file was last written, or 0 where there is none: what tells this run's log from a past one. */
-async function writtenAt(path: string): Promise<number> {
-  try {
-    return (await stat(path)).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
-async function sizeOf(path: string): Promise<number> {
-  try {
-    return (await stat(path)).size;
-  } catch {
-    return 0;
   }
 }
 
