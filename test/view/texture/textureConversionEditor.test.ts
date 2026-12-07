@@ -21,7 +21,7 @@ function editorHarness() {
   const uri = { scheme: 'file', fsPath: 'C:/mod/ModA/a.png', path: '/C:/mod/ModA/a.png' } as vscode.Uri;
   const plan = textureConversionPlanOf({
     source: uri.fsPath,
-    roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/ModA' }],
+    roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/ModA', name: 'ModA' }],
     sourceRevision: { size: 1, modified: 2 },
     metadata: { kind: 'missing' },
     newGuid: '0123456789ABCDEF',

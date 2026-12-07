@@ -4,11 +4,9 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import {
   fontCommandPlanOf, fontCommandRefusalOf, fontTargetsOf, type FontCommandInput, type FontCommandPlan, type FontRequest,
-  type FontRoot,
 } from '../../mods/font/fontCommands';
-import { samePath } from '../../mods/paths';
 import { rootsOf } from '../texture/textureConversion';
-import { type Discovery, findMods, prefixesOf } from '../workspace';
+import { findMods } from '../workspace';
 
 interface FontArtifactRevision {
   readonly fingerprint: string;
@@ -24,7 +22,7 @@ export interface FontCommandSession {
 
 export async function assertFontScope(uri: vscode.Uri, kind: FontRequest['kind']): Promise<void> {
   const refusal = fontCommandRefusalOf({ kind, file: uri.fsPath, scheme: uri.scheme,
-    platform: process.platform, roots: fontRootsOf(await findMods()) });
+    platform: process.platform, roots: rootsOf(await findMods()) });
   if (refusal !== undefined) throw new Error(refusal);
   if ((await vscode.workspace.fs.stat(uri)).type !== vscode.FileType.File) throw new Error('Choose a font file, not a folder.');
 }
@@ -37,7 +35,7 @@ export async function loadFontCommand(uri: vscode.Uri, request: FontRequest): Pr
   for (const file of files) revisions.set(file, await revisionOf(file));
   const input: FontCommandInput = {
     ...request, file: uri.fsPath, scheme: uri.scheme, platform: process.platform,
-    roots: fontRootsOf(await findMods()), existing: files.filter((file) => revisions.get(file) !== undefined),
+    roots: rootsOf(await findMods()), existing: files.filter((file) => revisions.get(file) !== undefined),
     metadata: { kind: revisions.get(targets.metadata) === undefined ? 'missing' : 'present' },
   };
   const plan = fontCommandPlanOf(input);
@@ -46,7 +44,7 @@ export async function loadFontCommand(uri: vscode.Uri, request: FontRequest): Pr
 }
 
 export async function assertFontCommandCurrent(session: FontCommandSession): Promise<void> {
-  const plan = fontCommandPlanOf({ ...session.input, roots: fontRootsOf(await findMods()) });
+  const plan = fontCommandPlanOf({ ...session.input, roots: rootsOf(await findMods()) });
   if (plan.kind === 'refused') throw new Error(plan.reason);
   if (plan.resourceName !== session.plan.resourceName) throw new Error('The Enfusion roots changed. Run the font command again.');
   for (const [file, revision] of session.revisions) {
@@ -54,23 +52,6 @@ export async function assertFontCommandCurrent(session: FontCommandSession): Pro
       throw new Error(`${path.basename(file)} changed. Run the font command again before replacing it.`);
     }
   }
-}
-
-/**
- * The roots a font is placed in, each prefix root with the name of the mod linked from it. One
- * whose mod cannot be told is a plain root: a resource name guessed from its folder would be one the
- * engine does not have.
- */
-function fontRootsOf(found: Discovery): FontRoot[] {
-  const names = new Map(prefixesOf(found).map((prefix) => [samePath(prefix.target), prefix.name] as const));
-
-  return rootsOf(found).map((root) => {
-    const name = root.prefixRoot === undefined ? undefined : names.get(samePath(root.prefixRoot));
-
-    return root.prefixRoot === undefined || name === undefined
-      ? { root: root.root }
-      : { root: root.root, prefixRoot: root.prefixRoot, name };
-  });
 }
 
 async function revisionOf(file: string): Promise<FontArtifactRevision | undefined> {

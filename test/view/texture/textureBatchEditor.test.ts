@@ -24,7 +24,7 @@ function editorHarness(rendering?: TextureRendering) {
   } as vscode.Uri;
   const plan = textureBatchPlanOf({
     primary: uri.fsPath,
-    roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/Mod' }],
+    roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/Mod', name: 'Mod' }],
     occupiedGuids: [],
     items: [{
       source: uri.fsPath, kind: 'file',

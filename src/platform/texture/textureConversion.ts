@@ -322,12 +322,11 @@ export function rootsOf(found: Discovery): EnfusionRoot[] {
     if (anchor?.scheme !== 'file') {
       continue;
     }
-    roots.push({
-      root: anchor.with({ path: mod.root }).fsPath,
-      ...(mod.prefixRoot === undefined
-        ? {}
-        : { prefixRoot: anchor.with({ path: mod.prefixRoot }).fsPath }),
-    });
+    const root = anchor.with({ path: mod.root }).fsPath;
+    // The prefix root is linked as `P:\<mod name>`, which is where its resource names start.
+    roots.push(mod.prefixRoot === undefined
+      ? { root }
+      : { root, prefixRoot: anchor.with({ path: mod.prefixRoot }).fsPath, name: mod.name });
   }
   for (const workspacePath of found.workspaces.keys()) {
     const anchor = found.uris.get(workspacePath);

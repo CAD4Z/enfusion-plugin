@@ -296,7 +296,7 @@ test('a selection above the documented job ceiling is refused before an editor o
 function batch(over: Partial<TextureBatchInput> = {}): TextureBatchInput {
   return {
     primary: 'C:\\mod\\Mod\\zeta.png',
-    roots: [{ root: 'C:\\mod', prefixRoot: 'C:\\mod\\Mod' }],
+    roots: [{ root: 'C:\\mod', prefixRoot: 'C:\\mod\\Mod', name: 'Mod' }],
     items: [item('C:\\mod\\Mod\\zeta.png')],
     occupiedGuids: [],
     ...over,

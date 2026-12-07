@@ -115,8 +115,9 @@ stored as `COPY` and as `LZ4` decodes to the same bytes.
 
 The primary action says **Convert**, **Reconvert** or **Replace** from the validated ownership
 state. It always targets the sibling `.edds`. Inside a prefix root it also writes canonical sibling
-`.edds.meta`; elsewhere inside the enclosing Enfusion root it makes a detached EDDS and says that
-registration was skipped. Existing registered GUIDs are preserved character-for-character, while
+`.edds.meta`, whose resource name is the name the mod is linked as followed by the texture's path
+within the prefix root, the way a font's is; elsewhere inside the enclosing Enfusion root it makes a
+detached EDDS and says that registration was skipped. Existing registered GUIDs are preserved character-for-character, while
 a new registered resource receives a random collision-scanned 64-bit GUID. Source, EDDS and
 metadata revisions are captured for the session and checked again by the native worker immediately
 before its temporary files are published. A failure leaves the complete old pair or the complete

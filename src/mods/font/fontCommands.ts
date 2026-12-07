@@ -1,5 +1,6 @@
 /** Decisions made before a font command writes anything; native code owns recipes and generation. */
 import { samePath, windowsFolder } from '../paths';
+import type { EnfusionRoot } from '../texture/textureConversion';
 
 /** The atlas font sizes the engine takes, and the size a new font starts with. */
 export const FONT_SIZE_MIN = 8;
@@ -11,20 +12,11 @@ interface Metadata {
   readonly kind: 'missing' | 'present';
 }
 
-/**
- * A folder a font may be made in. A prefix root comes with the name of the mod it is linked as,
- * which is where its resource names start: the mod is `P:\<name>` on the work drive whatever its
- * folder in the workspace is called.
- */
-export type FontRoot =
-  | { readonly root: string; readonly prefixRoot?: undefined }
-  | { readonly root: string; readonly prefixRoot: string; readonly name: string };
-
 interface CommandContext {
   readonly platform: string;
   readonly scheme: string;
   readonly file: string;
-  readonly roots: readonly FontRoot[];
+  readonly roots: readonly EnfusionRoot[];
   readonly existing: readonly string[];
   readonly metadata: Metadata;
 }

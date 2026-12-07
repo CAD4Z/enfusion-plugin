@@ -35,11 +35,11 @@ const METADATA = 'C:/mod/ModA/a.edds.meta';
  * The real loaders over a fake disk: one mod at C:/mod whose prefix root is ModA. Only VS Code,
  * the mod search and the converter are replaced, and the fake counts every scan for metadata.
  */
-function loaders(files: readonly string[]) {
+function loaders(files: readonly string[], modName = 'ModA') {
   let scans = 0;
   const manifest = '/C:/mod/mod.enf';
   const discovery = {
-    mods: [{ name: 'ModA', root: '/C:/mod', prefixRoot: '/C:/mod/ModA', manifest, addons: [] }],
+    mods: [{ name: modName, root: '/C:/mod', prefixRoot: '/C:/mod/ModA', manifest, addons: [] }],
     uris: new Map([[manifest, fileUri('C:/mod/mod.enf')]]),
     workspaces: new Map(),
   };
@@ -129,4 +129,10 @@ test('a load stopped by its editor rejects instead of planning from what it had 
   controller.abort(new Error('closed'));
   await assert.rejects(fresh.loadTextureConversion(controller.signal), /closed/);
   await assert.rejects(fresh.loadTextureBatch(controller.signal), /closed/);
+});
+
+test('a registered texture is named after the mod its prefix root is linked as', async () => {
+  // Folder ModA, linked as P:\ModAClient: the engine has no ModA/a.edds.
+  const plan = await loaders([SOURCE], 'ModAClient').loadTextureConversion();
+  assert.equal(plan.kind === 'ready' ? plan.identity?.name : plan.reason, 'ModAClient/a.edds');
 });

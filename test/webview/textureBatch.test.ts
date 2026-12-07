@@ -82,7 +82,7 @@ test('batch progress preserves the selected cube face using pixels delivered onl
     source: { ...rendering.source, rgba: new Uint8Array(0), faces: undefined },
     result: { ...rendering.result, rgba: new Uint8Array(0), faces: undefined } };
   const primary = 'C:/mod/Mod/sky.hdr';
-  const plan = textureBatchPlanOf({ primary, roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/Mod' }], occupiedGuids: [],
+  const plan = textureBatchPlanOf({ primary, roots: [{ root: 'C:/mod', prefixRoot: 'C:/mod/Mod', name: 'Mod' }], occupiedGuids: [],
     items: [{ source: primary, kind: 'file', sourceRevision: { size: 1, modified: 2 },
       metadata: { kind: 'missing' }, newGuid: '0123456789ABCDEF' }] });
   const loaded = updateTextureBatch(openedTextureBatch().state, { kind: 'loaded', plan });

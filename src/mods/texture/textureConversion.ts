@@ -78,12 +78,15 @@ export interface ArtifactRevision {
   readonly modified: number;
 }
 
-export interface EnfusionRoot {
-  /** A folder established by mod.enf, workspace.enf, or an enclosing discovered mod. */
-  readonly root: string;
-  /** The registered resource namespace below that root, when one was discovered. */
-  readonly prefixRoot?: string;
-}
+/**
+ * A folder established by mod.enf, workspace.enf, or an enclosing discovered mod. A registered
+ * resource namespace below it, its prefix root, comes with the name of the mod it is linked as:
+ * the mod is `P:\<name>` on the work drive whatever its folder in the workspace is called, so
+ * that name, not the folder's, is where every resource name under it starts.
+ */
+export type EnfusionRoot =
+  | { readonly root: string; readonly prefixRoot?: undefined; readonly name?: undefined }
+  | { readonly root: string; readonly prefixRoot: string; readonly name: string };
 
 export type ExistingTextureMetadata =
   | { readonly kind: 'missing' }
@@ -219,10 +222,9 @@ export function textureConversionPlanOf(input: TextureConversionInput): TextureC
     return { kind: 'refused', reason: 'The new texture GUID collides with existing metadata.' };
   }
 
-  const prefixRoot = root.prefixRoot;
   const identity: TextureIdentity = {
     guid,
-    name: resourceNameOf(output, prefixRoot),
+    name: resourceNameOf(output, root),
     sourceFile: windowsName(input.source),
   };
 
@@ -307,8 +309,8 @@ function labelOf(action: 'convert' | 'reconvert' | 'replace') {
   return action === 'convert' ? 'Convert' : action === 'reconvert' ? 'Reconvert' : 'Replace';
 }
 
-function resourceNameOf(output: string, prefixRoot: string): string {
-  const slashedOutput = output.replace(/\\/g, '/');
-  const slashedParent = windowsFolder(prefixRoot).replace(/\\/g, '/').replace(/\/+$/, '');
-  return slashedOutput.slice(slashedParent.length + 1);
+/** The mod's linked name, then the output's path within its prefix root, with forward slashes. */
+function resourceNameOf(output: string, root: Extract<EnfusionRoot, { readonly name: string }>): string {
+  const within = output.slice(root.prefixRoot.replace(/[\\/]+$/, '').length + 1);
+  return `${root.name}/${within.replace(/\\/g, '/')}`;
 }

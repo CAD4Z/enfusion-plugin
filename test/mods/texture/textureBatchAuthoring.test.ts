@@ -287,7 +287,7 @@ test('an invalid input is retried only after a refreshed revision proves its cau
 function readyPlan(alphaModified = 2) {
   const plan = textureBatchPlanOf({
     primary: 'C:\\mod\\Mod\\alpha.tga',
-    roots: [{ root: 'C:\\mod', prefixRoot: 'C:\\mod\\Mod' }],
+    roots: [{ root: 'C:\\mod', prefixRoot: 'C:\\mod\\Mod', name: 'Mod' }],
     occupiedGuids: [],
     items: [
       item('C:\\mod\\Mod\\zeta.png', '0123456789ABCDEF'),

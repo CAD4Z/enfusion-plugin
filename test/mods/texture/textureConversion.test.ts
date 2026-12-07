@@ -91,6 +91,16 @@ test('taking an owned EDDS over from another source is an explicit replacement w
   assert.deepEqual(plan.profile, DEFAULT_TEXTURE_PROFILE);
 });
 
+test('a resource name starts with the name the mod is linked as, not its folder', () => {
+  // The mod in folder `client` names itself MyModClient, so the engine knows it as P:\MyModClient.
+  const plan = textureConversionPlanOf(input({
+    source: 'C:\\repo\\MyMod\\client\\GUI\\icon.png',
+    roots: [{ root: 'C:\\repo\\MyMod\\client', prefixRoot: 'C:\\repo\\MyMod\\client', name: 'MyModClient' }],
+  }));
+
+  assert.equal(plan.kind === 'ready' ? plan.identity?.name : plan.reason, 'MyModClient/GUI/icon.edds');
+});
+
 test('filename suffixes never select a hidden profile', () => {
   /*
    * A DayZ suffix says what a texture is for, and every one of them names a GPU conversion an
@@ -120,7 +130,7 @@ test('inside an Enfusion root but outside a prefix is detached and never authors
     textureConversionPlanOf(
       input({
         source: 'C:\\repo\\loose.tga',
-        roots: [{ root: 'C:\\repo', prefixRoot: 'C:\\repo\\MyMod\\MyMod' }],
+        roots: [{ root: 'C:\\repo', prefixRoot: 'C:\\repo\\MyMod\\MyMod', name: 'MyMod' }],
       }),
     ),
     {
@@ -227,7 +237,7 @@ test('a generated GUID retries collisions and is uppercase 64-bit hexadecimal', 
 function input(over: Partial<TextureConversionInput> = {}): TextureConversionInput {
   return {
     source: 'C:\\repo\\MyMod\\MyMod\\GUI\\icon.png',
-    roots: [{ root: 'C:\\repo\\MyMod', prefixRoot: 'C:\\repo\\MyMod\\MyMod' }],
+    roots: [{ root: 'C:\\repo\\MyMod', prefixRoot: 'C:\\repo\\MyMod\\MyMod', name: 'MyMod' }],
     sourceRevision,
     outputRevision: undefined,
     metadata: { kind: 'missing' },
