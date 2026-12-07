@@ -3338,6 +3338,42 @@ static int dds_alpha_branch_scans_every_supplied_level(void) {
 }
 
 /**
+ * The same BGRA DDS, its top level opaque, converted with the DXT conversion and generated mips:
+ * the levels below the top are left out, so their alpha does not count and the output is DXT1.
+ */
+static int dds_alpha_branch_ignores_levels_left_out(void) {
+    /* The DDS source, and the converted file. */
+    test_bytes dds    = fixture_dds_bgra_alpha_mips();
+    FILE      *source = stream_of(dds.data, dds.size);
+    FILE      *output = temporary();
+
+    /* The conversion settings, the inspected output, and the error a failed call fills in. */
+    edds_profile profile;
+    edds_info    info;
+    edds_error   error;
+
+    CHECK(dds.data != NULL && source != NULL && output != NULL);
+
+    /* The DXT conversion of the top level, its mips generated. */
+    edds_default_profile(&profile);
+    profile.format_compress = EDDS_COMPRESS_COPY;
+    profile.conversion      = EDDS_CONVERSION_DXT;
+    CHECK(profile.generate_mips && !profile.contains_mips);
+    CHECK(edds_convert(source, EDDS_SOURCE_DDS, output, &profile, never_cancelled, NULL, NULL, NULL, &error) == EDDS_OK);
+
+    /* DXT1 in three levels. */
+    CHECK(fseek(output, 0, SEEK_SET) == 0);
+    CHECK(edds_inspect(output, &info, never_cancelled, NULL, &error) == EDDS_OK);
+    CHECK(info.pixel_format == EDDS_PIXEL_DXT1 && info.mip_count == 3u);
+
+    fclose(source);
+    fclose(output);
+    fixture_free(dds);
+
+    return 1;
+}
+
+/**
  * A 2x1 source read as a normal map, converted as COPY. With the Normalize flag, level 0 is the
  * source normalized and level 1 the average of that; with the Normalize mip function instead,
  * level 1 is the average, normalized. Alpha is averaged either way.
@@ -4332,6 +4368,7 @@ int main(void) {
         dds_headers_of_common_writers_are_read() &&
         dds_source_matrix_covers_legacy_blocks_and_dx10_supplied_levels() &&
         dds_alpha_branch_scans_every_supplied_level() &&
+        dds_alpha_branch_ignores_levels_left_out() &&
         uncompressed_tga_converts_through_the_public_edds_seam() &&
         rgba_png_converts_with_declared_alpha() &&
         png_gamma_is_metadata_not_a_sample_transform() &&

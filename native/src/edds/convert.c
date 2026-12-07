@@ -1523,15 +1523,17 @@ edds_pixel_format edds_profile_pixel_format(const edds_profile *profile, edds_so
 
 /**
  * Read off this one source's own samples, never off a batch and never off a file name.
- * ABSENT when the source declares no alpha; USED when any sample, in any supplied mip, is below
- * 255; OPAQUE otherwise.
+ * ABSENT when the source declares no alpha; USED when any sample of the levels the output is made
+ * from is below 255; OPAQUE otherwise. Those levels are every supplied mip when
+ * `uses_supplied_mips` is set, and the top level alone when it is not: the mips are then generated
+ * from it, and a supplied level the output leaves out cannot make it need alpha.
  */
-static edds_source_alpha source_alpha_of(const edds_decoded_source *source) {
+static edds_source_alpha source_alpha_of(const edds_decoded_source *source, int uses_supplied_mips) {
     if (!source->has_alpha) {
         return EDDS_ALPHA_ABSENT;
     }
 
-    if (source->supplied_mip_count > 0u) {
+    if (uses_supplied_mips && source->supplied_mip_count > 0u) {
         for (uint32_t level = 0; level < source->supplied_mip_count; ++level) {
             const edds_decoded_mip *mip = &source->supplied_mips[level];
 
@@ -1812,7 +1814,7 @@ static edds_status encode_image(
 
     /* The mip chain and how many levels it has; the runtime format, by the alpha really used. */
     generated_mip           mips[EDDS_MAX_MIPS];
-    const edds_pixel_format format = edds_profile_pixel_format(profile, source_alpha_of(image));
+    const edds_pixel_format format = edds_profile_pixel_format(profile, source_alpha_of(image, profile->contains_mips));
     uint32_t                count  = 0;
     edds_status             status;
 
