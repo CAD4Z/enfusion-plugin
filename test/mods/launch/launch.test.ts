@@ -287,7 +287,7 @@ test('a Grafted launch is the Debug launch with the loader laid beside the diag 
   const grafted = launchPlanOf(input({ build: 'Grafted', target: both, settings: loaded }));
 
   assert.deepEqual(grafted.refusals, []);
-  assert.deepEqual(grafted.loader, { put: { from: LOADER, to: LAID }, stale: undefined });
+  assert.deepEqual(grafted.loader, { put: { from: LOADER, to: LAID }, stale: [] });
   assert.deepEqual({ ...grafted, loader: NO_LOADER }, debug);
 });
 
@@ -327,7 +327,7 @@ test('a launch of another build takes off the loader a Grafted launch left, and 
   for (const build of ['Debug', 'Release'] as const) {
     assert.deepEqual(launchPlanOf(input({ build, settings: loaded, loader: 'loader' })).loader, {
       put: undefined,
-      stale: LAID,
+      stale: [LAID],
     });
     assert.deepEqual(launchPlanOf(input({ build, settings: loaded, loader: 'other' })).loader, NO_LOADER);
     assert.deepEqual(launchPlanOf(input({ build, settings: loaded })).loader, NO_LOADER);
@@ -336,6 +336,82 @@ test('a launch of another build takes off the loader a Grafted launch left, and 
   // With the setting naming the file beside the game, that file is the only copy of the loader.
   const itself = settings({ loader: LAID });
   assert.deepEqual(launchPlanOf(input({ settings: itself, loader: 'loader' })).loader, NO_LOADER);
+});
+
+/**
+ * A loader left behind is known by the bytes that were laid, not only by the bytes the setting names
+ * now: rebuilt since, or laid under a name the setting no longer gives, it is still ours.
+ */
+test('a loader a Grafted launch recorded is taken off after a rebuild or a cleared setting', () => {
+  const loaded = settings({ loader: LOADER });
+  const laid = [{ path: LAID, starting: false }];
+
+  for (const build of ['Debug', 'Release'] as const) {
+    const rebuilt = launchPlanOf(input({ build, settings: loaded, loader: 'other', laid }));
+
+    assert.deepEqual(rebuilt.refusals, []);
+    assert.deepEqual(rebuilt.warnings, []);
+    assert.deepEqual(rebuilt.loader, { put: undefined, stale: [LAID] });
+    assert.deepEqual(launchPlanOf(input({ build, laid })).loader, { put: undefined, stale: [LAID] });
+  }
+
+  // A Grafted launch lays the rebuilt loader over the old one rather than refusing over it.
+  const grafted = launchPlanOf(input({ build: 'Grafted', settings: loaded, loader: 'other', laid }));
+  assert.deepEqual(grafted.refusals, []);
+  assert.deepEqual(grafted.loader, { put: { from: LOADER, to: LAID }, stale: [] });
+
+  // And one under a name it no longer gives is taken off before its own goes down.
+  const renamed = launchPlanOf(
+    input({ build: 'Grafted', settings: loaded, laid: [{ path: `${GAME}\\old.dll`, starting: false }] }),
+  );
+  assert.deepEqual(renamed.loader.stale, [`${GAME}\\old.dll`]);
+});
+
+/** A file of the loader's name that no Grafted launch laid is somebody's own, and is only named. */
+test('a file under the loader name that is not ours is named and left alone', () => {
+  const loaded = settings({ loader: LOADER });
+
+  for (const build of ['Debug', 'Release'] as const) {
+    const plan = launchPlanOf(input({ build, settings: loaded, loader: 'other' }));
+
+    assert.deepEqual(plan.refusals, []);
+    assert.match(plan.warnings.join(' '), /no Grafted launch laid it there/);
+    assert.deepEqual(plan.loader, NO_LOADER);
+  }
+});
+
+/**
+ * Another window's Grafted launch laid its loader a moment ago and its game may not have loaded it
+ * yet: taking it off would start that game without it, and a Release client beside it would load it.
+ */
+test('a loader another window is starting on is left alone, and Release refuses over it', () => {
+  const loaded = settings({ loader: LOADER });
+  const laid = [{ path: LAID, starting: true }];
+
+  const debug = launchPlanOf(input({ settings: loaded, loader: 'loader', laid }));
+  assert.deepEqual(debug.refusals, []);
+  assert.deepEqual(debug.loader, NO_LOADER);
+  assert.match(debug.warnings.join(' '), /another window laid its loader .* so this launch loads it/);
+
+  const release = launchPlanOf(input({ build: 'Release', settings: loaded, loader: 'loader', laid }));
+  assert.match(release.refusals.join(' '), /would load it beside BattlEye/);
+  assert.deepEqual(release.processes, []);
+
+  // A Grafted launch shares the very file it would lay itself.
+  const grafted = launchPlanOf(input({ build: 'Grafted', settings: loaded, loader: 'loader', laid }));
+  assert.deepEqual(grafted.refusals, []);
+  assert.deepEqual(grafted.warnings, []);
+  assert.deepEqual(grafted.loader, { put: { from: LOADER, to: LAID }, stale: [] });
+
+  // A loader beside a diag build kept elsewhere is nothing to the retail client.
+  const elsewhere = launchPlanOf(
+    input({
+      build: 'Release',
+      settings: settings({ loader: LOADER, executable: 'D:\\Diag\\DayZDiag_x64.exe' }),
+      laid: [{ path: 'D:\\Diag\\loader.dll', starting: true }],
+    }),
+  );
+  assert.deepEqual(elsewhere.refusals, []);
 });
 
 test('the loader goes beside whichever diag executable the launch starts', () => {
@@ -1529,6 +1605,7 @@ function input(
     found: launchPathsOf(chosen, mods, over.settings ?? settings()),
     debugPorts: { client: 41000, server: 41001, client2: 41002 },
     loader: 'none',
+    laid: [],
     user: 'dev',
     ...over,
     game: {

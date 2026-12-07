@@ -41,11 +41,13 @@ import type { Launch, Run, Target } from '../enf';
 import { windowSettingsOf } from './gameWindow';
 import { type BackgroundUpdates, backgroundUpdatesPathOf } from './backgroundUpdates';
 import {
+  type LaidLoader,
   type LoaderFact,
   type LoaderPlan,
   NO_LOADER,
   loaderPlanOf,
   loaderRefusalsOf,
+  loaderSaidOf,
 } from './loader';
 import {
   type GameBuild,
@@ -423,6 +425,8 @@ export interface LaunchInput {
   readonly debugPorts: Readonly<Record<LaunchRole, number>>;
   /** What sits where a Grafted launch puts its loader, which a launch of any build is told. */
   readonly loader: LoaderFact;
+  /** The loaders Grafted launches laid and recorded that are still there, wherever they are. */
+  readonly laid: readonly LaidLoader[];
   /**
    * The Windows account the game runs as, which is the folder of a profile its display settings
    * are kept in. A fact about the machine like the ports, and handed in the same way.
@@ -731,7 +735,13 @@ export function launchPlanOf(
     // The launch it joins laid its loader down already, and takes it off when it is over.
     loader: addition
       ? NO_LOADER
-      : loaderPlanOf(input.settings, input.build, input.target.experimental, input.loader),
+      : loaderPlanOf(
+          input.settings,
+          input.build,
+          input.target.experimental,
+          input.loader,
+          input.laid,
+        ),
     processes: roles.map((role) =>
       role === 'server'
         ? serverProcessOf(input, profile('server'), mission)
@@ -780,9 +790,17 @@ function refusalsOf(input: LaunchInput, roles: readonly LaunchRole[]): string[] 
 
   if (input.build === 'Grafted') {
     said.push(
-      ...loaderRefusalsOf(input.settings, input.target.experimental, input.loader, foundOf(input)),
+      ...loaderRefusalsOf(
+        input.settings,
+        input.target.experimental,
+        input.loader,
+        foundOf(input),
+        input.laid,
+      ),
     );
   }
+
+  said.push(...loaderSaidFor(input).refusals);
 
   said.push(...unquotableOf(input.target));
 
@@ -1027,7 +1045,14 @@ function warningsOf(
     said.push(`${path} is not a link of ours, so it is left as it is and nothing is patched into it.`);
   }
 
+  said.push(...loaderSaidFor(input).warnings);
+
   return said;
+}
+
+/** What the loaders beside the game make this launch say: see `loaderSaidOf`. */
+function loaderSaidFor(input: LaunchInput): ReturnType<typeof loaderSaidOf> {
+  return loaderSaidOf(input.settings, input.build, input.target.experimental, input.loader, input.laid);
 }
 
 /**

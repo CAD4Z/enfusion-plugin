@@ -51,7 +51,9 @@ import {
 } from '../platform/launch/launch';
 import {
   LOADER_PATIENCE_MS,
-  putLoader,
+  layLoader,
+  loaderLedger,
+  readLaidLoaders,
   readLoaderFact,
   takeOffLoader,
 } from '../platform/launch/loader';
@@ -614,7 +616,7 @@ class Launcher {
         localAppData(),
         launchWorkspace(),
       );
-      const [drive, game, present, found, loader] = await Promise.all([
+      const [drive, game, present, found, loader, laid] = await Promise.all([
         readWorkDrive(settings),
         readGameRoot(settings, build, target.experimental),
         readLinkFacts(filePatchingRootOf(runRoot)),
@@ -622,6 +624,7 @@ class Launcher {
         // for by the plan itself, so that the two can never go looking at different paths.
         readFound(launchPathsOf(target, mods, settings)),
         readLoaderFact(settings, target.experimental),
+        readLaidLoaders(loaderLedger()),
       ]);
       signal.throwIfAborted();
 
@@ -641,6 +644,7 @@ class Launcher {
         found,
         debugPorts: portsOf(listening),
         loader,
+        laid,
         user: windowsUser(),
       });
 
@@ -702,8 +706,7 @@ class Launcher {
     afterwards: LaunchUndo[],
     say: (text: string) => void,
   ): Promise<string | undefined> {
-    const stale = loader.stale;
-    if (stale !== undefined) {
+    for (const stale of loader.stale) {
       try {
         await takeOffLoader(stale);
         this.log.info(`launch: took off the loader an earlier Grafted launch left at ${stale}`);
@@ -719,8 +722,8 @@ class Launcher {
 
     const put = loader.put;
     if (put !== undefined) {
-      await putLoader(put);
-      afterwards.push(() => takeOffLoader(put.to, LOADER_PATIENCE_MS));
+      const lease = await layLoader(put, loaderLedger());
+      afterwards.push(() => lease.release(LOADER_PATIENCE_MS));
       this.log.info(`launch: the loader is at ${put.to} until the launch is over`);
       say(`Loader: ${put.to}`);
     }
@@ -792,12 +795,13 @@ class Launcher {
         localAppData(),
         launchWorkspace(),
       );
-      const [drive, game, present, found, loader] = await Promise.all([
+      const [drive, game, present, found, loader, laid] = await Promise.all([
         readWorkDrive(settings),
         readGameRoot(settings, build, target.experimental),
         readLinkFacts(filePatchingRootOf(runRoot)),
         readFound(launchPathsOf(target, mods, settings)),
         readLoaderFact(settings, target.experimental),
+        readLaidLoaders(loaderLedger()),
       ]);
       signal.throwIfAborted();
 
@@ -816,6 +820,7 @@ class Launcher {
           found,
           debugPorts: portsOf(listening),
           loader,
+          laid,
           user: windowsUser(),
         },
         ['client2'],
@@ -992,8 +997,11 @@ class GameSession implements vscode.DebugAdapter {
       secondEnded: (exit) => {
         this.output(`${exitMessageOf(exit)} The launch it joined is still up.`);
       },
+      // In the console as well as the log: what was not undone is usually the loader, still beside
+      // the game, and the developer is the one who has to know that.
       cleanupFailed: (error) => {
         this.log.error(`Launch cleanup failed: ${messageOf(error)}`);
+        this.output(`Launch cleanup failed: ${messageOf(error)}`);
       },
     });
   }

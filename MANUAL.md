@@ -575,12 +575,18 @@ copied, under its own name, into the folder the diag executable is started from 
 Windows looks for a library the executable imports — so the client and the server both load it.
 Once the launch is over, by **Stop** or by the game going away, the copy is taken off again, and a
 Debug or Release launch out of the same folder runs without it. The copy is known by its bytes:
-one with the loader's bytes that a launch finds there is a copy an earlier Grafted launch did not
-get to take off, and whichever launch finds it takes it off. One that cannot be taken off is held
-by a game still up from another window: a Debug launch says so and loads it as well, while a
-Release launch refuses to start, since the retail client runs BattlEye. A file of the same name with other
-bytes is somebody else's, is never replaced or removed, and Grafted refuses to start over it. For
-the same reason the loader is kept outside the game folder.
+those of the loader the setting names, or those a Grafted launch recorded when it laid them, in
+`%LOCALAPPDATA%\Enfusion\loaders` — so a copy an earlier launch did not get to take off is still
+known after the DLL was rebuilt or the setting cleared, and whichever launch finds it takes it off.
+One that cannot be taken off is held by a game still up from another window: a Debug launch says so
+and loads it as well, while a Release launch refuses to start, since the retail client runs
+BattlEye. A copy another window laid in the last minute is left alone, because its game may not
+have loaded it yet, and a Release launch refuses over that too; of two windows sharing one copy,
+the one that is over first leaves it to the other. A file of the same name with other bytes is
+somebody else's: it is never replaced or removed, a Debug or Release launch names it in the
+console, and Grafted refuses to start over it. For the same reason the loader is kept outside the
+game folder. What a launch could not undo, the loader above all, is said in its console as well as
+in the log.
 
 ### DayZ Server
 
