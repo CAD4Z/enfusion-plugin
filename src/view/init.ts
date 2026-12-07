@@ -24,6 +24,7 @@
  */
 
 import * as vscode from 'vscode';
+import { type ModDefs, modDefsOf } from '../mods/config';
 import { WORKSPACE_FILE } from '../mods/enf';
 import {
   type AddonPlan,
@@ -161,7 +162,7 @@ class InitCommands {
 
     this.log.info(`created ${name} (${layout}) in ${root.fsPath}`);
     if (placement.workspace !== undefined) {
-      await this.join(found, placement.workspace, name, plan);
+      await this.join(found, placement.workspace, name, plannedDefsOf(plan));
     }
     this.changed();
 
@@ -169,7 +170,8 @@ class InitCommands {
     // at — through the editor's own opening, so it comes up the way a `.enf` comes up everywhere
     // else: as the form, where the fields a new mod has not answered for are boxes to fill in.
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.joinPath(root, MANIFEST_FILE));
-    await this.link(root, name, `Made ${name}`);
+    // A new mod's prefix root is the folder of its name in the mod root: the plan put it there.
+    await this.link(vscode.Uri.joinPath(root, name), name, `Made ${name}`);
   }
 
   /**
@@ -222,27 +224,31 @@ class InitCommands {
   }
 
   /**
-   * A mod made in a workspace, made part of it: named in the launch block, which is the one way it
-   * gets loaded, and written into the workspace's Workbench project where there is one. The mod is
-   * made either way, so what could not be done is said rather than thrown over.
+   * A mod made or adopted in a workspace, made part of it: named in the launch block, which is the
+   * one way it gets loaded, and written into the workspace's Workbench project where there is one.
+   * The mod is there either way, so what could not be done is said rather than thrown over.
    */
-  private async join(found: Discovery, workspace: string, name: ModName, plan: InitPlan): Promise<void> {
+  private async join(
+    found: Discovery,
+    workspace: string,
+    name: ModName,
+    defs: ModDefs | undefined,
+  ): Promise<void> {
     const manifest = found.uris.get(workspace);
     if (manifest !== undefined) {
       await this.edit(
         manifest,
         (source) => withWorkspaceMod(source, name),
-        `${name} was made, but is not loaded yet: add "@${name}" to the "mods" of`,
+        `${name} is not loaded yet: add "@${name}" to the "mods" of`,
       );
     }
 
     const project = workspaceProjectUriOf(found, workspace);
-    const defs = plannedDefsOf(plan);
     if (project !== undefined && defs !== undefined) {
       await this.edit(
         project,
         (source) => withProjectMod(source, defs),
-        `${name} was made, but Workbench does not know its scripts: add its folders to the script modules of`,
+        `Workbench does not know the scripts of ${name}: add its folders to the script modules of`,
       );
     }
   }
@@ -288,11 +294,8 @@ class InitCommands {
 
     // The main addon is the one that declares the mod, so its config is the one with the answers.
     const config = found.uris.get(mainAddonOf(mod)?.config ?? '');
-    const adoption = adoptionOf(
-      mod,
-      config === undefined ? '' : await textOf(config),
-      openFolders(),
-    );
+    const source = config === undefined ? '' : await textOf(config);
+    const adoption = adoptionOf(mod, source, openFolders(), surroundingsOf(found));
 
     if (adoption.refusal !== undefined) {
       this.log.warn(`adopt ${mod.name}: ${adoption.refusal}`);
@@ -321,6 +324,10 @@ class InitCommands {
     }
 
     this.log.info(`adopted ${mod.name} as ${adoption.fields.name}`);
+    // A mod of a workspace is loaded because the workspace names it, the same as one made there.
+    if (adoption.workspace !== undefined) {
+      await this.join(found, adoption.workspace, adoptedName, modDefsOf(source));
+    }
     this.changed();
 
     // The manifest is what the mod is configured by, so it is what the developer is left looking
@@ -329,8 +336,13 @@ class InitCommands {
     await vscode.commands.executeCommand('vscode.open', vscode.Uri.joinPath(root, MANIFEST_FILE));
 
     // And onto the work drive, the way a new mod goes: an adopted mod that cannot be built until
-    // another button is found is not a mod that was configured for the developer.
-    await this.link(root, adoptedName, `Configured ${adoption.fields.name}`);
+    // another button is found is not a mod that was configured for the developer. What goes there
+    // is the prefix root the model found, which is not always a folder of the adopted name: a mod
+    // unpacked into `MyMod-master` still declares `dir = "MyMod"`.
+    const prefixRoot = mod.prefixRoot;
+    if (prefixRoot !== undefined) {
+      await this.link(root.with({ path: prefixRoot }), adoptedName, `Configured ${adoption.fields.name}`);
+    }
   }
 
   /** A new addon of a mod that is laid out as several. */
@@ -447,8 +459,7 @@ class InitCommands {
    * being found first. A drive that is down is not a failure of the initialisation: the mod is
    * made either way, and what is missing is said with the button that settles it.
    */
-  private async link(root: vscode.Uri, name: ModName, done: string): Promise<void> {
-    const prefixRoot = vscode.Uri.joinPath(root, name);
+  private async link(prefixRoot: vscode.Uri, name: ModName, done: string): Promise<void> {
     const drive = await readWorkDrive(await readMachineSettings());
     const refusal = platformRefusal() ?? refusalOf(drive, 'link');
 

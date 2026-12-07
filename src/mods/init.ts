@@ -98,6 +98,12 @@ export interface Adoption extends InitPlan {
   readonly fields: ModFields;
   /** The checked name to link after writing; absent when the inferred name itself is invalid. */
   readonly modName: ModName | undefined;
+  /**
+   * The `workspace.enf` that owns the adopted mod's launch, if any. Such a mod gets no launch block
+   * of its own — one would be ignored whole — and is named in the workspace's `mods` instead, the
+   * way a mod made in a workspace is.
+   */
+  readonly workspace: string | undefined;
   /** Why nothing can be written; the plan is empty when there is one. */
   readonly refusal: string | undefined;
 }
@@ -177,7 +183,7 @@ export function initPlanOf(name: ModName, layout: Layout, place: InitPlace): Ini
     files: [
       {
         path: MANIFEST_FILE,
-        content: place.inWorkspace ? workspaceModManifestOf(name) : manifestOf(name, fields),
+        content: place.inWorkspace ? workspaceModManifestOf(fields) : manifestOf(name, fields),
       },
       { path: GITIGNORE_FILE, content: GITIGNORE, merge: 'lines' },
       { path: `${main}/${CONFIG_FILE}`, content: config },
@@ -499,20 +505,31 @@ function them(mods: readonly Placed[]): string {
  * `folders` are the folders open in the workspace, because the mod root of an unconfigured mod is
  * the prefix root's parent — and a repository that *is* the prefix root has its mod root above
  * everything that is open. A file written there is a file the search never looks at again.
+ *
+ * `around` is what else the workspace holds, because that parent is not always the mod's alone:
+ * mods dropped side by side into one folder all have it for their root, and a `mod.enf` there
+ * would make one mod of them. And a mod under a `workspace.enf` is written the way a mod made in
+ * one is: no launch block, its name in the workspace's `mods` instead.
  */
-export function adoptionOf(mod: Mod, source: string, folders: readonly string[]): Adoption {
+export function adoptionOf(
+  mod: Mod,
+  source: string,
+  folders: readonly string[],
+  around: Surroundings,
+): Adoption {
   const fields = modFieldsOf(parseConfig(source), mod.name);
   const modName = modNameOf(fields.name);
-  const refusal = adoptionRefusalOf(mod, fields.name, folders);
+  const refusal = adoptionRefusalOf(mod, fields.name, folders, around);
+  const workspace = workspaceAbove(mod.root, around.workspaces);
+  const content =
+    workspace === undefined ? manifestOf(fields.name, fields) : workspaceModManifestOf(fields);
 
   return {
     fields,
     modName,
+    workspace,
     folders: [],
-    files:
-      refusal === undefined
-        ? [{ path: MANIFEST_FILE, content: manifestOf(fields.name, fields) }]
-        : [],
+    files: refusal === undefined ? [{ path: MANIFEST_FILE, content }] : [],
     refusal,
   };
 }
@@ -522,6 +539,7 @@ function adoptionRefusalOf(
   mod: Mod,
   adoptedName: string,
   folders: readonly string[],
+  around: Surroundings,
 ): string | undefined {
   if (mod.manifest !== undefined) {
     return `${mod.name} is configured already: it has a ${MANIFEST_FILE}.`;
@@ -548,6 +566,31 @@ function adoptionRefusalOf(
       `${mod.name} is the folder that is open, and a ${MANIFEST_FILE} belongs beside its prefix ` +
       'root rather than inside it — so it would have to go above everything open here, where ' +
       `nothing would ever find it. Open the folder holding ${mod.name} and write it there.`
+    );
+  }
+
+  // The same parent, seen from the other side: it is the root of every mod dropped beside this
+  // one, and of the workspace whose folder it is. A `mod.enf` there would make one mod of all of
+  // them — the others dropping out of the list — or make the workspace a mod nothing more can be
+  // made in. Create Mod refuses a folder holding mods for the same reason.
+  if (isWorkspaceRoot(mod.root, around)) {
+    return (
+      `${mod.name} sits directly in the folder of a ${WORKSPACE_FILE}, so its ${MANIFEST_FILE} ` +
+      'would go beside that file and make the workspace a mod. Move it into a folder of its own ' +
+      `inside the workspace, and create its ${MANIFEST_FILE} there.`
+    );
+  }
+
+  const beside = around.mods.filter(
+    (other) =>
+      (other.prefixRoot === undefined || !same(other.prefixRoot, mod.prefixRoot ?? mod.root)) &&
+      (within(other.root, mod.root) || within(other.prefixRoot, mod.root)),
+  );
+  if (beside.length > 0) {
+    return (
+      `${mod.name} shares its folder with ${namesOf(beside)}, and a ${MANIFEST_FILE} there would ` +
+      `make one mod of them: ${them(beside)} would drop out of the list. Move ${mod.name} into a ` +
+      `folder of its own, and create its ${MANIFEST_FILE} there.`
     );
   }
 
@@ -763,16 +806,19 @@ ${fieldLine('author', fields.author, 'Who made it.')}
  * What a mod made in a workspace says about itself, and no launch block: the `workspace.enf` above
  * owns the launch of every mod under it, so one written here would be ignored whole — and a block
  * that is there and does nothing is a block somebody edits and then wonders about. The version is
- * the last field so that nothing after it needs a comma; the two unanswered ones sit above it.
+ * the last field so that nothing after it needs a comma; the ones before it are written where the
+ * config of an adopted mod answered for them, and left as hints where nothing did.
  */
-function workspaceModManifestOf(name: string): string {
+function workspaceModManifestOf(fields: ModFields): string {
+  const name = fields.name;
+
   return `{
   // The mod's name: what the panel shows, what it goes onto the work drive as (P:\\${name})
   // and what it is built into (@${name}). The folder's own name when left out.
   "name": ${quoted(name)},
-  // "description": "What the mod does, in a sentence.",
-  // "author": "Who made it.",
-  "version": ${quoted(VERSION)}
+${fieldLine('description', fields.description, 'What the mod does, in a sentence.')}
+${fieldLine('author', fields.author, 'Who made it.')}
+  "version": ${quoted(fields.version ?? VERSION)}
 
   // No "launch" here: the ${WORKSPACE_FILE} above owns the launch of every mod under it, and a
   // block written here would be ignored whole rather than merged into that one. This mod loads

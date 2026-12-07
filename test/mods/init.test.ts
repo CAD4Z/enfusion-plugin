@@ -32,6 +32,9 @@ const ALONE: InitPlace = { drive: 'P:', inWorkspace: false };
 /** A mod made in a workspace, which owns its launch and its Workbench project. */
 const IN_WORKSPACE: InitPlace = { drive: 'P:', inWorkspace: true };
 
+/** A workspace with nothing else in it, for an adoption that has no neighbours to ask about. */
+const NOTHING_AROUND: Surroundings = { mods: [], workspaces: [], ignored: () => false };
+
 /**
  * The whole of a new single-addon mod, compared entire. What matters about an initialisation is
  * what is on the disk afterwards — every folder, every file and every line in it — rather than
@@ -491,7 +494,7 @@ class CfgMods { class Foreign { dir = "Foreign"; name = ""; }; };
 test('an unconfigured mod is adopted by the one file it is missing, and nothing else', () => {
   const mod = foreignMod('/w/Foreign/Foreign/config.cpp');
 
-  assert.deepEqual(adoptionOf(mod, foreignConfig(), ['/w']), {
+  assert.deepEqual(adoptionOf(mod, foreignConfig(), ['/w'], NOTHING_AROUND), {
     fields: {
       name: 'Foreign',
       description: 'What somebody else made it do.',
@@ -499,6 +502,7 @@ test('an unconfigured mod is adopted by the one file it is missing, and nothing 
       version: '1.4',
     },
     modName: name('Foreign'),
+    workspace: undefined,
     folders: [],
     files: [{ path: 'mod.enf', content: adoptedManifest() }],
     refusal: undefined,
@@ -508,7 +512,7 @@ test('an unconfigured mod is adopted by the one file it is missing, and nothing 
 test('adoption refuses an unsafe dir instead of writing or linking it', () => {
   const mod = foreignMod('/w/Foreign/Foreign/config.cpp');
   const source = foreignConfig().replace('dir = "Foreign";', 'dir = "../Victim";');
-  const adoption = adoptionOf(mod, source, ['/w']);
+  const adoption = adoptionOf(mod, source, ['/w'], NOTHING_AROUND);
 
   assert.equal(adoption.fields.name, '../Victim');
   assert.equal(adoption.modName, undefined);
@@ -526,7 +530,7 @@ test('a multi-addon mod is adopted the same way a single-addon one is', () => {
 
   assert.equal(mod.layout, 'multi');
   assert.equal(mod.root, '/w/Foreign');
-  assert.deepEqual(adoptionOf(mod, foreignConfig(), ['/w']).files, [
+  assert.deepEqual(adoptionOf(mod, foreignConfig(), ['/w'], NOTHING_AROUND).files, [
     { path: 'mod.enf', content: adoptedManifest() },
   ]);
 });
@@ -534,7 +538,7 @@ test('a multi-addon mod is adopted the same way a single-addon one is', () => {
 /** A config that says nothing gets the same file as one that says everything, filled in less. */
 test('a mod with nothing to say about itself is still adopted, under the name it is linked as', () => {
   const mod = foreignMod('/w/Foreign/Foreign/config.cpp');
-  const adoption = adoptionOf(mod, 'class CfgMods { class Foreign { dir = "Foreign"; }; };', ['/w']);
+  const adoption = adoptionOf(mod, 'class CfgMods { class Foreign { dir = "Foreign"; }; };', ['/w'], NOTHING_AROUND);
 
   assert.deepEqual(adoption.fields, {
     name: 'Foreign',
@@ -549,7 +553,7 @@ test('a mod with nothing to say about itself is still adopted, under the name it
 });
 
 test('a mod that has a mod.enf already is refused rather than written over', () => {
-  const adoption = adoptionOf(singleAddonMod(), mainConfig(), ['/w']);
+  const adoption = adoptionOf(singleAddonMod(), mainConfig(), ['/w'], NOTHING_AROUND);
 
   assert.deepEqual(adoption.files, []);
   assert.match(adoption.refusal ?? '', /MyMod is configured already/);
@@ -562,7 +566,7 @@ test('a mod that has a mod.enf already is refused rather than written over', () 
  */
 test('a mod whose prefix root is the open folder is refused, not written above the workspace', () => {
   const mod = foreignMod('/w/Foreign/config.cpp');
-  const adoption = adoptionOf(mod, foreignConfig(), ['/w/Foreign']);
+  const adoption = adoptionOf(mod, foreignConfig(), ['/w/Foreign'], NOTHING_AROUND);
 
   assert.equal(mod.root, '/w');
   assert.deepEqual(adoption.files, []);
@@ -576,11 +580,71 @@ test('a mod whose CfgMods sits below its addons is refused, and told what is mis
     configs: [{ path: '/w/Foreign/Foreign/Scripts/Core/config.cpp', source: foreignConfig() }],
   });
 
-  const adoption = adoptionOf(mod, foreignConfig(), ['/w']);
+  const adoption = adoptionOf(mod, foreignConfig(), ['/w'], NOTHING_AROUND);
 
   assert.deepEqual(mod.addons, []);
   assert.deepEqual(adoption.files, []);
   assert.match(adoption.refusal ?? '', /Foreign has no main addon/);
+});
+
+/**
+ * Mods dropped side by side into one folder all have that folder for their root, so a `mod.enf`
+ * written for one of them lands above the others too — and the next scan makes one mod of them,
+ * the rest dropping out of the list.
+ */
+test('a mod that shares its folder with another mod nobody configured is not adopted', () => {
+  const mods = modsFromScan({
+    manifests: [],
+    configs: [
+      { path: '/w/Foreign/config.cpp', source: foreignConfig() },
+      { path: '/w/Other/config.cpp', source: foreignConfig().replace(/Foreign/g, 'Other') },
+    ],
+  });
+  const mod = mods.find((found) => found.name === 'Foreign');
+  assert.ok(mod !== undefined);
+
+  const adoption = adoptionOf(mod, foreignConfig(), ['/w'], surroundings(mods.map(placedOf)));
+
+  assert.equal(mod.root, '/w');
+  assert.deepEqual(adoption.files, []);
+  assert.match(adoption.refusal ?? '', /shares its folder with Other/);
+});
+
+/** Its `mod.enf` would go beside the `workspace.enf`, and the workspace would become a mod. */
+test('a mod sitting directly in the folder of a workspace is not adopted', () => {
+  const mod = foreignMod('/w/Foreign/config.cpp');
+  const adoption = adoptionOf(mod, foreignConfig(), ['/w'], surroundings([placedOf(mod)], ['/w/workspace.enf']));
+
+  assert.deepEqual(adoption.files, []);
+  assert.match(adoption.refusal ?? '', /folder of a workspace\.enf/);
+});
+
+/**
+ * A mod of a workspace is launched by the workspace, so its own launch block would be ignored
+ * whole: it is written the way a mod made in the workspace is, with what its config says.
+ */
+test('a mod adopted inside a workspace gets no launch block, and names the workspace it joins', () => {
+  const mod = foreignMod('/w/Foreign/Foreign/config.cpp');
+  const adoption = adoptionOf(mod, foreignConfig(), ['/w'], surroundings([placedOf(mod)], ['/w/workspace.enf']));
+
+  assert.equal(adoption.refusal, undefined);
+  assert.equal(adoption.workspace, '/w/workspace.enf');
+  assert.equal(
+    contentOf(adoption, 'mod.enf'),
+    `{
+  // The mod's name: what the panel shows, what it goes onto the work drive as (P:\\Foreign)
+  // and what it is built into (@Foreign). The folder's own name when left out.
+  "name": "Foreign",
+  "description": "What somebody else made it do.",
+  "author": "somebody",
+  "version": "1.4"
+
+  // No "launch" here: the workspace.enf above owns the launch of every mod under it, and a
+  // block written here would be ignored whole rather than merged into that one. This mod loads
+  // because it is named in that file's "mods".
+}
+`,
+  );
 });
 
 /**
@@ -879,6 +943,17 @@ function unconfigured(modName: string, prefixRoot: string): Placed {
     root: prefixRoot.slice(0, prefixRoot.lastIndexOf('/')),
     prefixRoot,
     configured: false,
+    launches: false,
+  };
+}
+
+/** A mod of the model as the surroundings see it, which is how the view hands them over. */
+function placedOf(mod: Mod): Placed {
+  return {
+    name: mod.name,
+    root: mod.root,
+    prefixRoot: mod.prefixRoot,
+    configured: mod.manifest !== undefined,
     launches: false,
   };
 }

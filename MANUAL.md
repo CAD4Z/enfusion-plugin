@@ -349,10 +349,19 @@ multi-addon one in an addon inside it, and the manifest lands in the mod's root 
 is linked onto the work drive as soon as it is written, the same as a freshly made one, so from
 there it is no different from one of our own: it builds, it links, it launches.
 
-There is one case adoption does not take, and it says why: where the prefix root is the open folder
+What is linked is the prefix root the mod was found by, whatever its folder is called: a mod
+unpacked into `MyMod-master` that declares `dir = "MyMod"` goes up as `P:\MyMod` pointing at the
+folder it is really in. A mod under a `workspace.enf` is written the way a mod made there is: no
+launch block of its own, and its name added to the workspace's `mods` and its script folders to the
+workspace's Workbench project.
+
+There are cases adoption does not take, and it says why. Where the prefix root is the open folder
 itself (a repository that links onto `P:\<Name>` whole), the mod's root lies above the workspace,
 and a file written there is one nobody will find — the search only looks inside the open folders.
-The offer then is to open the folder that holds the mod and write the `mod.enf` there.
+The offer then is to open the folder that holds the mod and write the `mod.enf` there. Where the
+mod's root is shared — mods dropped side by side into one folder, or a mod sitting directly in the
+folder of a `workspace.enf` — a `mod.enf` there would make one mod of all of them, or make the
+workspace a mod; the mod has to be moved into a folder of its own first.
 
 ### Adding an addon
 
