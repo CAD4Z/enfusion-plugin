@@ -18,7 +18,14 @@
 import { execFile, exec as execWithShell } from 'node:child_process';
 import { copyFile, mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import type { BuildPlan, BuildStep, CopyStep, PackStep, SignStep } from '../mods/build/build';
+import type {
+  BuildPlan,
+  BuildStep,
+  CopyStep,
+  PackStep,
+  SignStep,
+  TidyStep,
+} from '../mods/build/build';
 import { windowsFolder, windowsName, windowsPath } from '../mods/paths';
 
 const run = promisify(execFile);
@@ -32,6 +39,10 @@ export interface StepOutcome {
   readonly log: string;
   /** What went wrong, said the way the developer is told it; undefined where nothing did. */
   readonly failure: string | undefined;
+  /** What did not go wrong and is still worth saying once the build is done. */
+  readonly notice?: string;
+  /** What a tidy took out of the built mod, path by path. */
+  readonly removed?: readonly string[];
 }
 
 /** Told the step that is starting, so that a progress bar can say what is being waited on. */
@@ -81,6 +92,8 @@ async function runStep(step: BuildStep, cancelled: () => boolean): Promise<StepO
       return sign(step);
     case 'copy':
       return copy(step);
+    case 'tidy':
+      return tidy(step);
   }
 }
 
@@ -162,11 +175,18 @@ async function sign(step: SignStep): Promise<StepOutcome> {
 
 /**
  * A root file that is not there is not a failure: a mod with no `mod.cpp` is a mod, it just does
- * not name itself in the launcher, and a developer who set no key has no public key to copy.
+ * not name itself in the launcher. A public key that is not there is not one either — the pbo are
+ * packed and signed — but it is said, since a server checking the signatures needs it.
  */
 async function copy(step: CopyStep): Promise<StepOutcome> {
   if (!(await exists(step.from))) {
-    return { step, state: 'skipped', log: '', failure: undefined };
+    return {
+      step,
+      state: 'skipped',
+      log: '',
+      failure: undefined,
+      ...(step.whenMissing === undefined ? {} : { notice: step.whenMissing }),
+    };
   }
 
   try {
@@ -177,6 +197,50 @@ async function copy(step: CopyStep): Promise<StepOutcome> {
     return { step, state: 'failed', log: '', failure: `${step.what} failed: ${messageOf(error)}` };
   }
 }
+
+/**
+ * See `TidyStep`. Only names of the shapes a build makes are touched — `<name>.pbo`,
+ * `<name>.pbo.<key>.bisign` and `<key>.bikey` — and the names are compared the way Windows
+ * compares them.
+ */
+async function tidy(step: TidyStep): Promise<StepOutcome> {
+  const packs = new Set(step.packs.map((name) => name.toLowerCase()));
+  const removed: string[] = [];
+
+  try {
+    for (const entry of await entriesOf(step.addons)) {
+      const packed = PACKED.exec(entry)?.[1];
+      if (packed !== undefined && !packs.has(packed.toLowerCase())) {
+        await rm(windowsPath(step.addons, entry), { force: true });
+        removed.push(windowsPath(step.addons, entry));
+      }
+    }
+
+    const signing = new Set(
+      (await entriesOf(step.addons)).flatMap((entry) => SIGNATURE.exec(entry)?.[1]?.toLowerCase() ?? []),
+    );
+
+    for (const entry of await entriesOf(step.keys)) {
+      const key = PUBLIC_KEY.exec(entry)?.[1];
+      if (key !== undefined && !signing.has(key.toLowerCase())) {
+        await rm(windowsPath(step.keys, entry), { force: true });
+        removed.push(windowsPath(step.keys, entry));
+      }
+    }
+  } catch (error: unknown) {
+    return { step, state: 'failed', log: '', failure: `${step.what} failed: ${messageOf(error)}`, removed };
+  }
+
+  return { step, state: 'done', log: '', failure: undefined, removed };
+}
+
+/** A pbo or a signature of one, by the name of the pbo without `.pbo`. */
+const PACKED = /^(.+?)\.pbo(?:\..+\.bisign)?$/i;
+
+/** A signature, by the name of the key that made it. */
+const SIGNATURE = /^.+?\.pbo\.(.+)\.bisign$/i;
+
+const PUBLIC_KEY = /^(.+)\.bikey$/i;
 
 /**
  * Through the shell, because `start` is a shell built-in and it is `start` that gives the builder

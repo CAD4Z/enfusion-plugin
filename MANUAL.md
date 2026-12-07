@@ -457,6 +457,13 @@ What comes out of a build is a `<modsDirectory>\@<Mod>` folder with the pbos, th
 owns that mod, and a relative path is taken from the folder of that file, so that it means the same
 thing on any machine.
 
+A build of a mod ends by taking out of that folder what no build of it makes any more: a pbo in
+`Addons` that none of the mod's addons packs into, with its signatures — what an addon renamed or
+removed leaves behind, and what moving a mod from one pbo to several does — and a `.bikey` in `Keys`
+that no signature in `Addons` was made by. Left there, the old pbo is loaded beside the new ones and
+their classes clash. Nothing else in the folder is touched, and what was taken out is written to
+the **Enfusion** log.
+
 ### Starting the builder
 
 Three things the Enforce Script plugins suffered for are kept literally, and re-checked against the
@@ -483,7 +490,9 @@ the pbo anyway and says out loud that they went out bare, because the next thing
 notice is somebody else's server turning the mod away. A key with no `DSSignFile.exe` behind it is a
 refusal rather than a quietly unsigned pbo. Signing turned off leaves out the public key as well as
 the signature: a `.bikey` shipped in `Keys` beside unsigned pbos claims a signing that never
-happened.
+happened — and one a previous build put there goes once nothing is signed by it any more. The
+public key is the `.bikey` of the same name beside the private one; where there is none, the pbo
+are signed all the same and the build says the mod went out without its key.
 The packing exclusions come out of `exclude` in `mod.enf` and replace the default list whole;
 AddonBuilder is not given them, because `-exclude=` brings it down (1.0.240639) with an
 `ArgumentNullException` on any list at all, its own example included. What AddonBuilder is given

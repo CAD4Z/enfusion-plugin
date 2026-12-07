@@ -302,6 +302,12 @@ class BuildCommands {
       () => token.isCancellationRequested,
     );
 
+    // What a tidy took out is not said in the message — a build that replaced its own files is
+    // nothing to remark on — but a file gone from a folder is worth a line somewhere.
+    for (const removed of outcomes.flatMap((outcome) => outcome.removed ?? [])) {
+      this.log.info(`took off ${removed}: no build of the mod makes it any more`);
+    }
+
     this.report(outcomes, jobs, input.links, input.letter);
     gather(tally, outcomes);
   }
@@ -492,6 +498,10 @@ function gather(tally: Tally, outcomes: readonly StepOutcome[]): void {
   for (const outcome of outcomes) {
     if (outcome.step.kind === 'pack' && outcome.state === 'done') {
       tally.built.add(outcome.step.subject);
+    }
+
+    if (outcome.notice !== undefined) {
+      tally.warnings.add(outcome.notice);
     }
 
     if (outcome.failure !== undefined) {

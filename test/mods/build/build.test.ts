@@ -80,6 +80,18 @@ test('a single-addon mod comes out as pack, sign and the root files, in that ord
         what: 'Copying mykey.bikey',
         from: 'C:\\keys\\mykey.bikey',
         to: 'P:\\Mods\\@ModA\\Keys\\mykey.bikey',
+        whenMissing:
+          'There is no mykey.bikey beside the private key, so ModA went out signed and without ' +
+          'the public key a server checks the signatures with. DSCreateKey.exe in DayZ Tools ' +
+          'makes the two as a pair.',
+      },
+      {
+        kind: 'tidy',
+        subject: 'ModA',
+        what: 'Tidying @ModA',
+        addons: 'P:\\Mods\\@ModA\\Addons',
+        packs: ['ModA'],
+        keys: 'P:\\Mods\\@ModA\\Keys',
       },
     ],
   });
@@ -243,7 +255,7 @@ test('signing on with no key packs anyway, copies no public key, and says the pb
   assert.deepEqual(plan.refusals, []);
   assert.deepEqual(
     plan.steps.map((step) => step.kind),
-    ['pack', 'copy', 'copy'],
+    ['pack', 'copy', 'copy', 'tidy'],
   );
   assert.equal(plan.warnings.length, 1);
   assert.ok(plan.warnings[0]?.includes('unsigned'), plan.warnings[0]);
@@ -257,7 +269,7 @@ test('signing turned off leaves out the step, the public key and the complaint a
   assert.deepEqual(plan.warnings, []);
   assert.deepEqual(
     plan.steps.map((step) => step.kind),
-    ['pack', 'copy', 'copy'],
+    ['pack', 'copy', 'copy', 'tidy'],
   );
 });
 
@@ -390,6 +402,7 @@ test('the root files of a mod are copied even where a mod of the same name was r
       ['pack', 'Packing ModA'],
       ['copy', 'Copying mod.cpp'],
       ['copy', 'Copying meta.cpp'],
+      ['tidy', 'Tidying @ModA'],
     ],
   );
   assert.equal(plan.refusals.length, 1);
@@ -416,8 +429,61 @@ test('a mod of several addons packs each one and copies its root files once, at 
       ['pack', 'ModA\\Data'],
       ['copy', 'ModA'],
       ['copy', 'ModA'],
+      ['tidy', 'ModA'],
     ],
   );
+});
+
+/**
+ * What the built mod's `Addons` is to hold is every pbo of the mod, not only the ones this build
+ * packs: building one addon takes out what a renamed one left, and leaves its siblings alone.
+ */
+test('the built mod is tidied after one addon as well, and keeps every pbo the mod packs into', () => {
+  const mods = modsFromScan({
+    manifests: ['/w/ModA/mod.enf'],
+    configs: [
+      { path: '/w/ModA/ModA/Scripts/config.cpp', source: config({ patch: 'ModA_Scripts', dir: 'ModA' }) },
+      { path: '/w/ModA/ModA/Data/config.cpp', source: config({ patch: 'ModA_Data' }) },
+    ],
+  });
+  const only = mods[0];
+  assert.ok(only !== undefined);
+
+  const jobs = jobsOf([
+    { mod: only, link: MOD_A, modsDirectory: MODS, exclude: [], configuredIn: 'F:\\Code', configuredBy: 'mod.enf' },
+  ]);
+  const scripts = jobs.filter((made) => made.addon === 'Scripts');
+  const tidy = buildPlanOf(scripts, settings()).steps.at(-1);
+
+  assert.equal(tidy?.kind, 'tidy');
+  assert.deepEqual([...tidy.packs].sort(), ['Data', 'Scripts']);
+  assert.equal(tidy.addons, 'P:\\Mods\\@ModA\\Addons');
+  assert.equal(tidy.keys, 'P:\\Mods\\@ModA\\Keys');
+});
+
+/** A single-addon mod packs into the pbo of its name, which is what its tidy keeps. */
+test('a single-addon mod keeps the pbo named after the mod, not after its folder', () => {
+  const mods = modsFromScan({
+    manifests: ['/w/Repo/mod.enf'],
+    configs: [{ path: '/w/Repo/client/config.cpp', source: config({ patch: 'ModC', dir: 'ModC' }) }],
+    declared: new Map([['/w/Repo/mod.enf', 'ModC']]),
+  });
+  const only = mods[0];
+  assert.ok(only !== undefined);
+
+  const jobs = jobsOf([
+    {
+      mod: only,
+      link: link('ModC', 'F:\\Code\\Repo\\client'),
+      modsDirectory: MODS,
+      exclude: [],
+      configuredIn: 'F:\\Code',
+      configuredBy: 'mod.enf',
+    },
+  ]);
+
+  assert.equal(only.prefixRoot, '/w/Repo/client');
+  assert.deepEqual(jobs[0]?.packs, ['ModC']);
 });
 
 /**
@@ -531,6 +597,7 @@ function job(over: Partial<BuildJob> = {}): BuildJob {
     configuredIn: 'F:\\Code',
     configuredBy: 'workspace.enf',
     exclude: [],
+    packs: ['ModA'],
     ...over,
   };
 }

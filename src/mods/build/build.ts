@@ -43,7 +43,7 @@ import {
   signingKeyOf,
 } from '../machine';
 import { isModNameOf, type ModName, modNameProblemOf, modPathOf } from '../modName';
-import { CONFIG_FILE, type Mod } from '../model';
+import { CONFIG_FILE, type Mod, pboNameOf } from '../model';
 import { resolveWindows, windowsFolder, windowsName, windowsPath } from '../paths';
 import type { Link } from '../workDrive';
 
@@ -63,6 +63,11 @@ export interface BuildJob {
   readonly configuredBy: string;
   /** The masks the builder is not to pack, as the manifest wrote them. */
   readonly exclude: readonly string[];
+  /**
+   * The name of every pbo the addon's mod packs into, this addon's among them: what the built mod's
+   * `Addons` is to hold once the mod is built. See `TidyStep`.
+   */
+  readonly packs: readonly string[];
 }
 
 /** A mod of the workspace as a build sees it: what the model made of it, and where it sits. */
@@ -95,6 +100,8 @@ export function jobsOf(sources: readonly BuildSource[]): BuildJob[] {
       return [];
     }
 
+    const packs = source.mod.addons.map((addon) => pboNameOf(source.mod, addon));
+
     return source.mod.addons.map((addon) => ({
       link,
       addon: addon.name,
@@ -103,6 +110,7 @@ export function jobsOf(sources: readonly BuildSource[]): BuildJob[] {
       configuredIn: source.configuredIn,
       configuredBy: source.configuredBy,
       exclude: source.exclude,
+      packs,
     }));
   });
 }
@@ -126,7 +134,7 @@ export interface BuildRefusal {
   readonly reason: string;
 }
 
-export type BuildStep = PackStep | SignStep | CopyStep;
+export type BuildStep = PackStep | SignStep | CopyStep | TidyStep;
 
 interface Step {
   /** What the step is about: an addon as `<Mod>\<Addon>`, or the mod itself for its root files. */
@@ -207,6 +215,31 @@ export interface CopyStep extends Step {
   readonly kind: 'copy';
   readonly from: string;
   readonly to: string;
+  /**
+   * What to say where the source is not there, for the one copy whose absence is worth a word: the
+   * public key of a key that signs, without which a server checking signatures turns the mod away.
+   */
+  readonly whenMissing?: string;
+}
+
+/**
+ * Taking out of the built mod what no build of it makes any more, after its addons are packed and
+ * signed: a build replaces the files it makes, and the ones it no longer makes would stay forever.
+ *
+ * - A pbo in `Addons` that none of the mod's addons packs into, with its signatures. It is what an
+ *   addon renamed or removed leaves behind — and what moving a mod from one pbo to several does,
+ *   which is the very move the two layouts are made to allow. The game loads it beside the new
+ *   ones, and the classes and scripts of both clash.
+ * - A public key in `Keys` that no signature in `Addons` answers to: one left by signing turned
+ *   off or a key replaced says the mod is signed by a key that never touched it. A key that still
+ *   signs an addon not rebuilt this time is kept.
+ */
+export interface TidyStep extends Step {
+  readonly kind: 'tidy';
+  readonly addons: string;
+  /** The names the mod's addons pack into, without the `.pbo`. */
+  readonly packs: readonly string[];
+  readonly keys: string;
 }
 
 /**
@@ -342,8 +375,9 @@ export function buildPlanOf(jobs: readonly BuildJob[], settings: MachineSettings
     ...(signingKeyOf(settings) === '' ? [] : [signOf(job, settings)]),
     // The root files belong to the mod rather than to one of its addons, so they are copied once,
     // after the last addon of it that is actually being built. Counting over the refused ones too
-    // would hang them off an addon that produces no steps, and lose them.
-    ...(isLastOfItsMod(building, index) ? copiesOf(job, settings) : []),
+    // would hang them off an addon that produces no steps, and lose them. The tidying is the mod's
+    // too, and goes last: which keys still answer to a signature is known once the signing is done.
+    ...(isLastOfItsMod(building, index) ? [...copiesOf(job, settings), tidyOf(job)] : []),
   ]);
 
   return { steps, refusals, warnings: warningsOf(building, settings) };
@@ -737,8 +771,26 @@ function copiesOf(job: BuildJob, settings: MachineSettings): CopyStep[] {
       what: `Copying ${windowsName(key)}`,
       from: key,
       to: windowsPath(built, KEYS_FOLDER, windowsName(key)),
+      whenMissing:
+        `There is no ${windowsName(key)} beside the private key, so ${mod} went out signed and ` +
+        'without the public key a server checks the signatures with. DSCreateKey.exe in DayZ ' +
+        'Tools makes the two as a pair.',
     },
   ];
+}
+
+/** See `TidyStep`. */
+function tidyOf(job: BuildJob): TidyStep {
+  const built = builtModOf(job);
+
+  return {
+    kind: 'tidy',
+    subject: job.link.name,
+    what: `Tidying @${job.link.name}`,
+    addons: windowsPath(built, ADDONS_FOLDER),
+    packs: job.packs,
+    keys: windowsPath(built, KEYS_FOLDER),
+  };
 }
 
 /** What the manifest named, or the list a mod gets for naming nothing. */
