@@ -59,13 +59,17 @@ typedef struct pair_subtable {
     uint32_t class_second_count;
 } pair_subtable;
 
-/** The GPOS table, and the PairPos subtables read from it, in LookupList order. */
+/**
+ * The GPOS table, the PairPos subtables read from it, in LookupList order, and whether its
+ * FeatureList has a `kern` feature at all.
+ */
 typedef struct gpos_reader {
     const uint8_t *data;
     uint32_t       length;
     pair_subtable *subtables;
     size_t         count;
     size_t         capacity;
+    int            kern_feature;
 } gpos_reader;
 
 /** Index of a glyph in a Coverage table, or -1. */
@@ -402,6 +406,19 @@ static edds_status read_gpos(gpos_reader *gpos, edds_error *error) {
     if (!inside(gpos->length, scripts + 2u, 6u * (uint64_t)script_count) ||
         !inside(gpos->length, lookups + 2u, 2u * (uint64_t)lookup_count)) {
         return malformed(error, "the GPOS lists");
+    }
+
+    /*
+     * Whether the FeatureList has a `kern` feature, for any script: a shaper kerns from GPOS when
+     * it does, and from the `kern` table when it does not. Each record is a tag and an offset.
+     */
+    if (!inside(gpos->length, features, 2u) ||
+        !inside(gpos->length, features + 2u, 6u * (uint64_t)u16(gpos->data + features))) {
+        return malformed(error, "the feature list");
+    }
+
+    for (uint32_t at = 0; at < u16(gpos->data + features) && !gpos->kern_feature; ++at) {
+        gpos->kern_feature = u32(gpos->data + features + 2u + 6u * at) == TAG('k', 'e', 'r', 'n');
     }
 
     /* One mark for every lookup index a 16-bit number can name. */
@@ -779,7 +796,8 @@ static edds_status keep_pair(pair_list *list, uint32_t left, uint32_t right, dou
 
 /**
  * Kerning from GPOS: each character of the set, as the first of a pair, against every character,
- * with the XAdvance of each lookup that applies summed over the lookups.
+ * with the XAdvance of each lookup that applies summed over the lookups. `kern_feature` gets
+ * whether GPOS has a `kern` feature, so the `kern` table is the kerning when it has none.
  */
 static edds_status gpos_pairs(
     const font_face *face,
@@ -788,9 +806,10 @@ static edds_status gpos_pairs(
     size_t           count,
     double           scale,
     pair_list       *list,
+    int             *kern_feature,
     edds_error      *error) {
     /* The GPOS table, and the sums for one first character against every character. */
-    gpos_reader gpos   = { face->data + face->gpos.offset, face->gpos.length, NULL, 0, 0 };
+    gpos_reader gpos   = { face->data + face->gpos.offset, face->gpos.length, NULL, 0, 0, 0 };
     int64_t    *totals = NULL;
 
     /*
@@ -801,6 +820,8 @@ static edds_status gpos_pairs(
     uint32_t  stamp = 0;
 
     edds_status status = read_gpos(&gpos, error);
+
+    *kern_feature = gpos.kern_feature;
 
     /* Room for the sums and the stamps, when there is any subtable to ask. */
     if (status == EDDS_OK && gpos.count != 0) {
@@ -931,8 +952,9 @@ static edds_status kern_pairs(
 }
 
 /**
- * Kerning between the characters of the set: from GPOS when the font has one, else from `kern`.
- * On success the caller releases `*pairs` with free; on failure nothing is left to release.
+ * Kerning between the characters of the set: from GPOS when it has a `kern` feature, else from the
+ * `kern` table, as a shaper takes it. On success the caller releases `*pairs` with free; on failure
+ * nothing is left to release.
  */
 edds_status font_face_kerning(
     const font_face *face,
@@ -943,16 +965,22 @@ edds_status font_face_kerning(
     font_pair      **pairs,
     size_t          *pair_count,
     edds_error      *error) {
-    pair_list   list   = { NULL, 0, 0 };
-    edds_status status = EDDS_OK;
+    pair_list   list         = { NULL, 0, 0 };
+    int         kern_feature = 0;
+    edds_status status       = EDDS_OK;
 
     *pairs      = NULL;
     *pair_count = 0;
 
-    /* Codes ascend, and both readers visit them in that order, so the keys already ascend. */
+    /*
+     * Codes ascend, and both readers visit them in that order, so the keys already ascend. GPOS
+     * that positions only marks leaves the kerning to the `kern` table.
+     */
     if (face->gpos.present) {
-        status = gpos_pairs(face, codes, glyphs, count, scale, &list, error);
-    } else if (face->kern.present) {
+        status = gpos_pairs(face, codes, glyphs, count, scale, &list, &kern_feature, error);
+    }
+
+    if (status == EDDS_OK && !kern_feature && face->kern.present) {
         status = kern_pairs(face, codes, glyphs, count, scale, &list, error);
     }
 

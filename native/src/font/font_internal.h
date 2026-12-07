@@ -119,7 +119,8 @@ typedef struct font_pair {
 /**
  * Kerning between the given characters, in whole atlas pixels: GPOS PairPos from the `kern`
  * feature of the default language systems of DFLT, latn and cyrl, or a format 0 `kern` table when
- * there is no GPOS. Only BMP characters, no zero values, ordered by `(left << 16) | right`.
+ * GPOS has no `kern` feature. Only BMP characters, no zero values, ordered by
+ * `(left << 16) | right`.
  * On success the caller releases `*pairs` with free.
  */
 edds_status font_face_kerning(

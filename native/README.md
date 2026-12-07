@@ -276,7 +276,7 @@ What the engine is given:
 - `KERN` holds the GPOS `PairPos` format 1 and 2 pairs (`Extension` included) of the `kern`
   feature in the default language system of the DFLT, latn and cyrl scripts — what text with no
   language set is kerned by — the first matching subtable per lookup, or a format 0 `kern` table
-  when the font has no GPOS. A pair is the first glyph's `XAdvance` in whole atlas pixels; zeros,
+  when GPOS has no `kern` feature, as a shaper takes it. A pair is the first glyph's `XAdvance` in whole atlas pixels; zeros,
   non-BMP characters and characters outside the set are left out. Pairs are sorted by
   `(left << 16) | right`, as the engine's binary search expects.
 - The atlas is BGRA8 with alpha 255, LZ4 without loss and without mips, written through

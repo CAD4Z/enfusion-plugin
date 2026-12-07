@@ -24,7 +24,12 @@ typedef enum font_fixture_variant {
     /** The GPOS font with an `fvar` table: a variable font. */
     FONT_FIXTURE_VARIABLE,
     /** 7000 em-sized glyphs: more cells than one 4096 atlas holds at size 40. */
-    FONT_FIXTURE_CROWDED
+    FONT_FIXTURE_CROWDED,
+    /**
+     * The KERN font with a GPOS beside its `kern` table that has no `kern` feature, as a font that
+     * positions only marks has: its kerning is still the `kern` table.
+     */
+    FONT_FIXTURE_KERN_UNDER_GPOS
 } font_fixture_variant;
 
 /** The em of every fixture font, in font units. */

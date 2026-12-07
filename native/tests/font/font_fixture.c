@@ -269,6 +269,11 @@ static const uint32_t kern_codes[] = {
     0x00C4, 0x00C5, 0x01DE, 0x0426, 0x2C6F
 };
 
+/** Whether a variant is the KERN font, with its glyphs, names, metrics and `kern` table. */
+static int kern_variant(font_fixture_variant variant) {
+    return variant == FONT_FIXTURE_KERN || variant == FONT_FIXTURE_KERN_UNDER_GPOS;
+}
+
 /** The pairs font_fixture_pairs lists for each variant. */
 static const font_fixture_pair gpos_pairs[] = {
     { 0x0041, 0x004F, 0 }, { 0x0041, 0x0056, -80 }, { 0x0041, 0x1F600, -50 },
@@ -1107,12 +1112,13 @@ static void cmap_format12(buffer *out, uint32_t first, uint32_t count, uint16_t 
 
 /**
  * Writes the `cmap` table: a format 4 subtable for every variant but the crowded one, and a format
- * 12 one for every variant but KERN. The crowded font maps its run of characters to glyphs 1 on.
+ * 12 one for every variant but the KERN ones. The crowded font maps its run of characters to
+ * glyphs 1 on.
  */
 static void cmap_table(buffer *out, font_fixture_variant variant) {
     buffer         format4 = { 0 }, format12 = { 0 };
     const int      crowded = variant == FONT_FIXTURE_CROWDED;
-    const int      with12  = variant != FONT_FIXTURE_KERN;
+    const int      with12  = !kern_variant(variant);
     const int      with4   = !crowded;
     const unsigned count   = (unsigned)with4 + (unsigned)with12;
     size_t         offset  = 4u + 8u * count;
@@ -1523,6 +1529,64 @@ static void gpos_table(buffer *out) {
     release(&lookup_list);
 }
 
+/**
+ * Writes a `GPOS` table without a `kern` feature, the way a font that positions only marks has
+ * one: DFLT enables the one feature, 'dist', whose one lookup moves V V. A reader that takes GPOS
+ * for the kerning loses the `kern` table beside it.
+ */
+static void gpos_table_without_kern(buffer *out) {
+    static const uint16_t          dist_feature[] = { 0 };
+    static const uint16_t          v_only[]       = { GID_V };
+    static const pair_value        v_distance[]   = { { GID_V, -300 } };
+    static const pair_value *const sets[]         = { v_distance };
+    static const size_t            one[]          = { 1 };
+
+    /* The one script, feature and lookup, and the lists they go into. */
+    buffer script = { 0 }, feature = { 0 }, subtable = { 0 }, lookups = { 0 };
+    buffer script_list = { 0 }, feature_list = { 0 }, lookup_list = { 0 };
+
+    /* DFLT: its default system enables 'dist', and it has no other system. */
+    put16(&script, 4);
+    put16(&script, 0);
+    lang_sys(&script, dist_feature, 1);
+    put16(&script_list, 1);
+    put_tag(&script_list, "DFLT");
+    put16(&script_list, 8);
+    put_buffer(&script_list, &script);
+
+    /* 'dist': lookup 0. */
+    put16(&feature, 0);
+    put16(&feature, 1);
+    put16(&feature, 0);
+    put16(&feature_list, 1);
+    put_tag(&feature_list, "dist");
+    put16(&feature_list, 8);
+    put_buffer(&feature_list, &feature);
+
+    /* Lookup 0: one PairPos format 1 subtable. */
+    pair_list(&subtable, v_only, 1, sets, one);
+    lookup(&lookups, 2, &subtable, 1);
+    offset_list(&lookup_list, &lookups, 1);
+
+    /* The header, then the three lists in order. */
+    put16(out, 1);
+    put16(out, 0);
+    put16(out, 10);
+    put16(out, (int)(10u + script_list.size));
+    put16(out, (int)(10u + script_list.size + feature_list.size));
+    put_buffer(out, &script_list);
+    put_buffer(out, &feature_list);
+    put_buffer(out, &lookup_list);
+
+    release(&script);
+    release(&feature);
+    release(&subtable);
+    release(&lookups);
+    release(&script_list);
+    release(&feature_list);
+    release(&lookup_list);
+}
+
 /** Writes a format 0 subtable of `kern`: its coverage, then each pair of glyphs with its value. */
 static void kern_subtable(buffer *out, int coverage, const uint16_t (*pairs)[2], const int *values, size_t count) {
     unsigned search = 1, selector = 0;
@@ -1672,9 +1736,9 @@ static test_bytes truetype(font_fixture_variant variant) {
 
     /* What the variant decides. */
     const int      crowded      = variant == FONT_FIXTURE_CROWDED;
-    const int      long_offsets = variant != FONT_FIXTURE_KERN;
+    const int      long_offsets = !kern_variant(variant);
     const unsigned glyph_count  = crowded ? FONT_FIXTURE_CROWDED_COUNT + 1u : GID_COUNT;
-    const unsigned metrics      = variant == FONT_FIXTURE_KERN ? GID_EMOJI + 1u : (crowded ? 2u : GID_COUNT);
+    const unsigned metrics      = kern_variant(variant) ? GID_EMOJI + 1u : (crowded ? 2u : GID_COUNT);
     const int      box[4]       = { -200, -200, 1100, 1100 };
 
     /* The table being written. */
@@ -1770,7 +1834,7 @@ static test_bytes truetype(font_fixture_variant variant) {
     /* The names. The KERN font also has a typographic family and style, ids 16 and 17. */
     table = new_table(&font, "name");
 
-    if (variant == FONT_FIXTURE_KERN) {
+    if (kern_variant(variant)) {
         static const name_record records[] = {
             { 1, "Fixture Medium" }, { 2, "Regular" }, { 16, "Fixture" }, { 17, "Medium" }
         };
@@ -1782,13 +1846,21 @@ static test_bytes truetype(font_fixture_variant variant) {
         name_table(table, records, 2);
     }
 
-    /* The kerning: GPOS in the GPOS and variable fonts, `kern` in the KERN one. */
+    /*
+     * The kerning: GPOS in the GPOS and variable fonts, `kern` in the KERN ones, behind a GPOS
+     * without a `kern` feature in one of them.
+     */
     if (variant == FONT_FIXTURE_GPOS || variant == FONT_FIXTURE_VARIABLE) {
         table = new_table(&font, "GPOS");
         gpos_table(table);
     }
 
-    if (variant == FONT_FIXTURE_KERN) {
+    if (variant == FONT_FIXTURE_KERN_UNDER_GPOS) {
+        table = new_table(&font, "GPOS");
+        gpos_table_without_kern(table);
+    }
+
+    if (kern_variant(variant)) {
         table = new_table(&font, "kern");
         kern_table(table);
     }
@@ -1854,6 +1926,7 @@ size_t font_fixture_codes(font_fixture_variant variant, const uint32_t **codes) 
             return sizeof gpos_codes / sizeof gpos_codes[0];
 
         case FONT_FIXTURE_KERN:
+        case FONT_FIXTURE_KERN_UNDER_GPOS:
             *codes = kern_codes;
             return sizeof kern_codes / sizeof kern_codes[0];
 
@@ -1897,7 +1970,7 @@ int font_fixture_outline_of(font_fixture_variant variant, uint32_t code, font_fi
     }
 
     /* The KERN variant shares the last full advance among glyphs past numberOfHMetrics. */
-    if (variant == FONT_FIXTURE_KERN && glyph > GID_EMOJI && glyphs[glyph].simple != NULL) {
+    if (kern_variant(variant) && glyph > GID_EMOJI && glyphs[glyph].simple != NULL) {
         outline->advance = glyphs[GID_EMOJI].advance;
     }
 
@@ -1919,7 +1992,7 @@ void font_fixture_outline_free(font_fixture_outline *outline) {
 
 /** The cap height of the `OS/2` table: 650, or -1 for the KERN variant, which has none. */
 int font_fixture_cap_height(font_fixture_variant variant) {
-    return variant == FONT_FIXTURE_KERN ? -1 : 650;
+    return kern_variant(variant) ? -1 : 650;
 }
 
 /** The pairs a correct reader takes from a variant; see font_fixture.h. */
@@ -1931,6 +2004,7 @@ size_t font_fixture_pairs(font_fixture_variant variant, const font_fixture_pair 
             return sizeof gpos_pairs / sizeof gpos_pairs[0];
 
         case FONT_FIXTURE_KERN:
+        case FONT_FIXTURE_KERN_UNDER_GPOS:
             *pairs = kern_pairs;
             return sizeof kern_pairs / sizeof kern_pairs[0];
 

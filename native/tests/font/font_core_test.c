@@ -602,6 +602,51 @@ static int a_source_says_its_typographic_names_first(void) {
     return 1;
 }
 
+/**
+ * Generates a fixture variant from the characters it maps, at size 32. Returns the status, and on
+ * success the output for the caller to free with font_output_free.
+ */
+static edds_status generated(font_fixture_variant variant, font_output *output, edds_error *error) {
+    const uint32_t       *codes  = NULL;
+    const size_t          count  = font_fixture_codes(variant, &codes);
+    const font_characters wanted = { (uint32_t *)codes, count };
+    test_bytes            font   = font_fixture(variant);
+    font_request          request;
+    edds_status           status;
+
+    request.data       = font.data;
+    request.size       = font.size;
+    request.characters = &wanted;
+    request.font_size  = 32;
+    request.name       = "SDF_Fixture32";
+
+    status = font_generate(&request, output, NULL, NULL, NULL, NULL, error);
+    fixture_free(font);
+
+    return status;
+}
+
+/**
+ * Generates the KERN font, and the same font with a GPOS beside its `kern` table that has no
+ * `kern` feature: the GPOS takes nothing from the `kern` table, and the two FNT files are the same.
+ */
+static int a_gpos_without_kerning_leaves_the_kern_table_in_charge(void) {
+    font_output plain, behind;
+    edds_error  error;
+
+    CHECK(generated(FONT_FIXTURE_KERN, &plain, &error) == EDDS_OK);
+    CHECK(generated(FONT_FIXTURE_KERN_UNDER_GPOS, &behind, &error) == EDDS_OK);
+
+    /* A V, V A and T o, all three of the `kern` table's pairs. */
+    CHECK(plain.pair_count == 3 && behind.pair_count == 3);
+    CHECK(plain.fnt_size == behind.fnt_size && memcmp(plain.fnt, behind.fnt, plain.fnt_size) == 0);
+
+    font_output_free(&plain);
+    font_output_free(&behind);
+
+    return 1;
+}
+
 /** Runs the tests in order, stopping at the first that fails. Exits 0 when all pass, 1 if not. */
 int main(void) {
     const int passed =
@@ -616,7 +661,8 @@ int main(void) {
         a_font_without_a_cap_height_measures_its_h_even_when_the_set_leaves_h_out() &&
         an_fnt_whose_header_metrics_are_not_numbers_is_refused() &&
         strokes_thinner_than_an_atlas_pixel_are_reported() &&
-        a_source_says_its_typographic_names_first();
+        a_source_says_its_typographic_names_first() &&
+        a_gpos_without_kerning_leaves_the_kern_table_in_charge();
 
     return passed ? 0 : 1;
 }
