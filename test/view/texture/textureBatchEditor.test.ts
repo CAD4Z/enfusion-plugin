@@ -158,3 +158,19 @@ test('cube pixels cross once and stay out of every progress and result state', a
   }
   editor.close();
 });
+
+test('a number the common profile refuses is answered with the profile it keeps', async () => {
+  const editor = editorHarness();
+  editor.send({ type: 'ready' });
+  await setImmediate();
+  const before = editor.messages.length;
+  editor.send({ type: 'change-threshold', value: -1 });
+  editor.send({ type: 'change-remove-mips', value: 15 });
+  const answers = editor.messages.slice(before);
+  assert.equal(answers.length, 2);
+  for (const { state } of answers) {
+    assert.equal(state.kind === 'authoring' ? state.draft.CompressTreshold : undefined, 80);
+    assert.equal(state.kind === 'authoring' ? state.draft.RemoveMips : undefined, 0);
+  }
+  editor.close();
+});

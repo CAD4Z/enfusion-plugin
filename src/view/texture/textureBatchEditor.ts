@@ -155,11 +155,17 @@ export class TextureBatchEditor {
         case 'change-threshold':
           if (Number.isInteger(request.value) && request.value >= 0 && request.value <= 100) {
             apply({ kind: 'change-profile', field: 'CompressTreshold', value: request.value });
+          } else {
+            // A number the profile cannot take leaves the box showing what the profile still has.
+            send();
           }
           return;
         case 'change-remove-mips':
           if (Number.isInteger(request.value) && request.value >= 0 && request.value <= 14) {
             apply({ kind: 'change-profile', field: 'RemoveMips', value: request.value });
+          } else {
+            // A number the profile cannot take leaves the box showing what the profile still has.
+            send();
           }
           return;
         case 'change-contains-mips':

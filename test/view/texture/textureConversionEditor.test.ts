@@ -126,3 +126,20 @@ test('an open editor renders the draft its load settles on', async () => {
   assert.equal(editor.renders(), process.platform === 'win32' ? 1 : 0);
   editor.close();
 });
+
+test('a number the profile refuses is answered with the profile, so the box shows what is kept', async () => {
+  const editor = editorHarness();
+  editor.send({ type: 'ready' });
+  await setImmediate();
+  const before = editor.messages.length;
+  editor.send({ type: 'change-threshold', value: 150 });
+  editor.send({ type: 'change-remove-mips', value: 2.5 });
+  const answers = editor.messages.slice(before);
+  assert.equal(answers.length, 2);
+  for (const { state } of answers) {
+    const profile = state.kind === 'authoring' ? state.draft : undefined;
+    assert.equal(profile?.CompressTreshold ?? 80, 80);
+    assert.equal(profile?.RemoveMips ?? 0, 0);
+  }
+  editor.close();
+});
