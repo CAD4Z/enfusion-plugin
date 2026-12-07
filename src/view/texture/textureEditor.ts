@@ -150,7 +150,8 @@ export class TextureEditor implements vscode.CustomReadonlyEditorProvider<EddsDo
 
     // A Convert, a Reconvert or a batch rewrites the file under an open preview, which would
     // otherwise go on showing the header and the pixels it read first. The pair is published as
-    // a short run of renames, so the preview starts over once they have settled.
+    // a short run of renames, so the preview starts over once they have settled. A file that comes
+    // back after being deleted — a stash popped, a checkout — is read again the same way.
     let settling: NodeJS.Timeout | undefined;
     const restart = (): void => {
       if (disposed || !started) {
@@ -173,14 +174,13 @@ export class TextureEditor implements vscode.CustomReadonlyEditorProvider<EddsDo
     const watcher = document.uri.scheme === 'file'
       ? vscode.workspace.createFileSystemWatcher(
           new vscode.RelativePattern(vscode.Uri.joinPath(document.uri, '..'), literalGlobOf(nameOf(document.uri.path))),
-          true,
-          false,
-          false,
         )
       : undefined;
 
     const attached = vscode.Disposable.from(
-      ...(watcher === undefined ? [] : [watcher, watcher.onDidChange(changed), watcher.onDidDelete(changed)]),
+      ...(watcher === undefined
+        ? []
+        : [watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed)]),
       panel.webview.onDidReceiveMessage((request: TextureRequest) => {
         switch (request.type) {
           case 'ready':
