@@ -86,7 +86,10 @@ export class TextureConversionEditor
       }
     };
 
+    // A closed editor takes no answer and starts no work: a load that lands after the tab went
+    // away would otherwise render a draft nobody will see.
     const apply = (event: TextureAuthoringEvent): void => {
+      if (disposed) return;
       const update = updateTextureAuthoring(current, event);
       current = update.state;
       send();
@@ -96,6 +99,7 @@ export class TextureConversionEditor
     };
 
     const run = (effect: TextureAuthoringEffect): void => {
+      if (disposed) return;
       if (effect.kind === 'render-draft') {
         draft?.abort();
       }
