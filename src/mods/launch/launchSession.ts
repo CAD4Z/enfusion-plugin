@@ -201,10 +201,20 @@ export class LaunchCoordinator {
    * Finishes the launch that still owns the slot after VS Code has already lost its debug session.
    * The caller must establish that there is no live Enfusion session before using this recovery
    * path; a running session remains the authority for its own Stop button.
+   *
+   * Resolves once the slot is free, not merely once Stop has run: a starter that was cancelled
+   * still owns what it acquired until it has rolled it back, and a launch claimed before then is
+   * a launch refused as busy.
    */
   async stopOrphan(): Promise<boolean> {
     const owner = this.owner;
-    return owner === undefined ? false : owner.stop();
+    if (owner === undefined) {
+      return false;
+    }
+
+    const stopped = await owner.stop();
+    await owner.released;
+    return stopped;
   }
 }
 
@@ -219,6 +229,12 @@ class CoordinatedLaunchSession implements LaunchSession {
   private stopping: Promise<void> | undefined;
   private pending = 0;
   private claimed = false;
+  private free: () => void = () => undefined;
+
+  /** Resolves once this session has given the workspace slot back. */
+  readonly released = new Promise<void>((resolve) => {
+    this.free = resolve;
+  });
 
   constructor(
     private readonly events: LaunchSessionEvents,
@@ -410,6 +426,7 @@ class CoordinatedLaunchSession implements LaunchSession {
     if (this.claimed && this.state === 'stopped' && this.pending === 0) {
       this.claimed = false;
       this.release();
+      this.free();
     }
   }
 

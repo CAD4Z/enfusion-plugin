@@ -122,6 +122,46 @@ test('an orphaned adapter can be stopped before a fresh panel launch claims the 
   assert.equal(await coordinator.stopOrphan(), false);
 });
 
+/**
+ * A starter Stop cancelled still owns what it acquired until it has rolled it back. The orphan path
+ * waits for that, or the fresh launch it makes way for is refused as busy.
+ */
+test('stopping an orphan that is still starting waits until its starter has given the slot back', async () => {
+  const coordinator = new LaunchCoordinator();
+  const orphan = coordinator.session(events());
+  const rolledBack = deferred<undefined>();
+
+  const starting = orphan.start(
+    (signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          void rolledBack.promise.then(() => {
+            reject(new Error('aborted'));
+          });
+        });
+      }),
+  );
+  assert.equal(coordinator.active, true);
+
+  let stopped = false;
+  const stopping = coordinator.stopOrphan().then((result) => {
+    stopped = true;
+    return result;
+  });
+  await turn();
+  assert.equal(stopped, false);
+  assert.equal(coordinator.busy, true);
+
+  rolledBack.resolve(undefined);
+  assert.equal(await stopping, true);
+  assert.equal(coordinator.busy, false);
+  assert.deepEqual(await starting, { kind: 'inactive' });
+
+  const next = coordinator.session(events());
+  assert.deepEqual(await next.start(started(controlledLaunch('client').active)), { kind: 'started' });
+  await next.stop();
+});
+
 test('a launch in cleanup is busy but no longer active', async () => {
   const coordinator = new LaunchCoordinator();
   const session = coordinator.session(events());

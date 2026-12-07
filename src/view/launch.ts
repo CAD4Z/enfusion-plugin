@@ -133,6 +133,9 @@ export function registerLaunch(
 ): Launching {
   const launcher = new Launcher(log);
   const coordinator = new LaunchCoordinator();
+  // The sessions of ours the editor has, from the moment it asks for their adapter. Counted from
+  // there rather than from `onDidStartDebugSession`, which the editor fires only once `launch` has
+  // been answered: a launch still preparing its run folder is a session that is there.
   const active = new Set<string>();
   const bar = new LaunchBar(memento, launcher, onChosen);
   const configurations = new Configurations(launcher, bar);
@@ -161,8 +164,10 @@ export function registerLaunch(
     ),
     vscode.debug.registerDebugConfigurationProvider(LAUNCH_TYPE, configurations),
     vscode.debug.registerDebugAdapterDescriptorFactory(LAUNCH_TYPE, {
-      createDebugAdapterDescriptor: (session) =>
-        new vscode.DebugAdapterInlineImplementation(
+      createDebugAdapterDescriptor: (session) => {
+        active.add(session.id);
+
+        return new vscode.DebugAdapterInlineImplementation(
           new GameSession(
             targetOf(session.configuration),
             gameBuildOf(session.configuration.build),
@@ -170,7 +175,8 @@ export function registerLaunch(
             coordinator,
             log,
           ),
-        ),
+        );
+      },
     }),
     // Both take what to choose, so that the panel's two lists set it directly rather than opening
     // a question a developer has already answered by picking from a list.
@@ -230,7 +236,6 @@ class Started {
       return;
     }
 
-    this.refused = false;
     this.starting = true;
 
     try {
@@ -248,6 +253,9 @@ class Started {
         await this.coordinator.stopOrphan();
       }
 
+      // Only a press that gets as far as a launch makes the next refusal worth saying again: the
+      // presses of a held key in between are all answered by the one already on the screen.
+      this.refused = false;
       await vscode.debug.startDebugging(vscode.workspace.workspaceFolders?.[0], {
         type: LAUNCH_TYPE,
         request: 'launch',
@@ -266,10 +274,13 @@ class Started {
     this.refused = true;
     // Notifications resolve only after the developer dismisses them. Waiting here kept
     // `starting` true for that whole time, so every later press was ignored even after DayZ had
-    // exited. Showing the warning is UI only and must not own the launch-button lifecycle.
-    void vscode.window.showWarningMessage(
-      'The game is already up. Stop it before starting it again.',
-    );
+    // exited. Showing the warning is UI only and must not own the launch-button lifecycle. Once it
+    // is dismissed, the next refused press is worth saying again.
+    void vscode.window
+      .showWarningMessage('The game is already up. Stop it before starting it again.')
+      .then(() => {
+        this.refused = false;
+      });
   }
 }
 
@@ -1092,7 +1103,10 @@ class GameSession implements vscode.DebugAdapter {
         this.fail(request, 'This debug session has already started its launch.');
         return;
       case 'inactive':
+        // Stopped from outside the session too — the panel finishing an orphan — and then nothing
+        // else tells the editor this session is over.
         this.fail(request, 'The launch was stopped before it finished starting.');
+        this.terminate();
         return;
     }
   }
