@@ -13,6 +13,7 @@ import {
   launchPathsOf,
   launchPlanOf,
   runRootOf,
+  scriptDebugRolesOf,
   targetById,
   targetsOf,
 } from '../../../src/mods/launch/launch';
@@ -1727,3 +1728,19 @@ function folder(name: string): GameEntry {
 function file(name: string): GameEntry {
   return { name, directory: false };
 }
+
+/**
+ * A listener held for a role nothing dials is a port taken for nothing — and the server's is 1001,
+ * which a Workbench or another window's launch may be on.
+ */
+test('a launch listens for the script debugger of the roles it starts, and only under a diag build', () => {
+  assert.deepEqual(scriptDebugRolesOf('client', 'Debug'), ['client']);
+  assert.deepEqual(scriptDebugRolesOf('server', 'Grafted'), ['server']);
+  assert.deepEqual(scriptDebugRolesOf('both', 'Debug'), ['server', 'client']);
+  assert.deepEqual(scriptDebugRolesOf('client', 'Debug', ['client2']), ['client2']);
+
+  for (const run of ['client', 'server', 'both'] as const) {
+    assert.deepEqual(scriptDebugRolesOf(run, 'Release'), []);
+    assert.deepEqual(scriptDebugRolesOf(run, 'Release', ['client2']), []);
+  }
+});

@@ -618,6 +618,21 @@ function rolesOf(run: Run): LaunchRole[] {
 }
 
 /**
+ * The roles whose script debugger a launch listens for: the ones it starts, and only under a diag
+ * build — a retail game carries no debugger, so a listener for it is a port held for nothing. Not
+ * for nothing in the worst way, either: a role forced onto a port of the engine's, the server's
+ * 1001, is a port a Workbench or another window's launch may be on, and a listener nothing of
+ * this launch dials either fails with a warning about it or takes the log of somebody else's game.
+ */
+export function scriptDebugRolesOf(
+  run: Run,
+  build: GameBuild,
+  only?: readonly LaunchRole[],
+): LaunchRole[] {
+  return isDiagBuild(build) ? [...(only ?? rolesOf(run))] : [];
+}
+
+/**
  * What the plan wants a yes or a no from the disk about before it can be made: the pbo of every
  * mod it would load, and — where a server is being put up — the `server.cfg` it would start with
  * and the mission it would lay down, the mod's own or DayZ's. Asked here and answered in

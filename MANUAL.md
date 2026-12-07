@@ -516,7 +516,7 @@ The **Debug Console** carries the script log of both processes — prefixed `[CL
 `[SERVER]` in red, so it is clear who said what in the one stream. It does not come out of a file:
 the diag build reaches out over TCP itself, usually to the Workbench, and hands the `SCRIPT` channel
 down that connection — exactly what `script_<stamp>.log` is written from. The extension puts up one
-listener per role. The client is told its port by us; the server does not listen to `-debuggerPort`
+listener per role the target starts, and none under Release, whose games carry no debugger. The client is told its port by us; the server does not listen to `-debuggerPort`
 at all — it writes over it once it knows it is a server, and always goes to **1001** (`-client2`
 goes to 1002). That is why the Workbench switches sides with a button rather than with a port. The
 start of the log does not reach the console: the game connects on the first tick of the script VM,

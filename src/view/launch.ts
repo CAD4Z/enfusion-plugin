@@ -22,6 +22,7 @@ import {
   launchPathsOf,
   launchPlanOf,
   runRootOf,
+  scriptDebugRolesOf,
   targetById,
   targetsOf,
 } from '../mods/launch/launch';
@@ -641,7 +642,7 @@ class Launcher {
 
       // Opened before the plan rather than after it, because the plan puts their numbers on the
       // command lines it writes. A launch that is then refused closes them again.
-      listening = await this.listen(say);
+      listening = await this.listen(say, scriptDebugRolesOf(target.run, build));
       signal.throwIfAborted();
       const plan = launchPlanOf({
         target,
@@ -816,7 +817,7 @@ class Launcher {
       ]);
       signal.throwIfAborted();
 
-      listening = await this.listen(say, ['client2']);
+      listening = await this.listen(say, scriptDebugRolesOf(target.run, build, ['client2']));
       signal.throwIfAborted();
       const plan = launchPlanOf(
         {
@@ -907,11 +908,7 @@ class Launcher {
   }
 
   /**
-   * A listener for each role, whatever this launch turns out to put up.
-   *
-   * Both, rather than only the ones the target runs: a bound loopback socket nobody dials costs
-   * nothing, and the alternative is the plan having to be built before the ports are open and the
-   * ports having to be open before the plan is built.
+   * A listener for each role the launch starts and listens to — see `scriptDebugRolesOf`.
    *
    * A role whose listener could not be opened is given no port at all, which the game reads as a
    * port to fail at connecting to — every few seconds, quietly, for as long as it runs. That is
@@ -919,7 +916,7 @@ class Launcher {
    */
   private async listen(
     say: (text: string) => void,
-    roles: readonly LaunchRole[] = ROLES,
+    roles: readonly LaunchRole[],
   ): Promise<ScriptDebugPort[]> {
     const handler = handlerFor(say);
     const opened = await openScriptDebugPorts(roles, handler);
@@ -932,8 +929,6 @@ class Launcher {
     return [...opened.listening];
   }
 }
-
-const ROLES: readonly LaunchRole[] = ['client', 'server'];
 
 /**
  * The console, as the script debugger's reader wants it: lines with the role in front of them, in
