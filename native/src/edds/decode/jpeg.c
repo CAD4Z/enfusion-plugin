@@ -1012,6 +1012,12 @@ edds_status edds_decode_jpeg(FILE *input, edds_decoded_source *image, edds_error
         const uint8_t *segment;
         size_t         payload;
 
+        /*
+         * A segment read before leaves its EDDS_OK here; every refusal below that does not name
+         * its own status must still return a failure, never an empty image as a success.
+         */
+        status = EDDS_INVALID_INPUT;
+
         if (file[at] != 0xffu) {
             edds_fail(error, "malformed-jpeg-marker", "A JPEG marker segment does not start with 0xFF.");
             goto done;

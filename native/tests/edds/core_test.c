@@ -2108,7 +2108,8 @@ static int unsupported_jpeg_subtypes_are_refused_before_any_pixel(void) {
 /**
  * A 16x8 JPEG whose entropy-coded data stops partway through the scan and which has no
  * end-of-image marker: refused as invalid, with "truncated-jpeg-scan". Every prefix of the same
- * JPEG built with its end-of-image marker is refused as well.
+ * JPEG built with its end-of-image marker is refused as well, each by the JPEG decoder, and the
+ * file cut to an end-of-image marker in place of its scan is refused as "incomplete-jpeg".
  */
 static int damaged_jpeg_input_fails_without_partial_output(void) {
     /* Entropy-coded data that stops partway through the scan. */
@@ -2149,13 +2150,33 @@ static int damaged_jpeg_input_fails_without_partial_output(void) {
     CHECK(refused_by(file, size, EDDS_SOURCE_JPG, &error) == EDDS_INVALID_INPUT);
     CHECK(strcmp(error.code, "truncated-jpeg-scan") == 0);
 
-    /* Every prefix of a whole file is an input failure, never a crash and never half a texture. */
+    /*
+     * Every prefix of a whole file is an input failure, never a crash and never half a texture,
+     * and the JPEG decoder is the one that refuses it: an empty image passed on as a success would
+     * be refused later, by the mip chain, under a code that says nothing about the file.
+     */
     size = fixture_jpeg_build(file, sizeof file, &complete);
     CHECK(size != 0);
 
     for (size_t prefix = 0; prefix < size; ++prefix) {
         memset(&error, 0, sizeof error);
-        CHECK(refused_by(file, prefix, EDDS_SOURCE_JPG, &error) != EDDS_OK);
+        CHECK(refused_by(file, prefix, EDDS_SOURCE_JPG, &error) == EDDS_INVALID_INPUT);
+        CHECK(strstr(error.code, "jpeg") != NULL);
+    }
+
+    /* The tables and the frame, then the end of the image where the scan should start. */
+    {
+        size_t scan_at = 2;
+
+        while (scan_at + 1u < size && !(file[scan_at] == 0xffu && file[scan_at + 1u] == 0xdau)) {
+            ++scan_at;
+        }
+
+        CHECK(scan_at + 1u < size);
+        file[scan_at + 1u] = 0xd9u;
+        memset(&error, 0, sizeof error);
+        CHECK(refused_by(file, scan_at + 2u, EDDS_SOURCE_JPG, &error) == EDDS_INVALID_INPUT);
+        CHECK(strcmp(error.code, "incomplete-jpeg") == 0);
     }
 
     return 1;
