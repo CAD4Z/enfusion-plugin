@@ -180,6 +180,42 @@ static int a_rewritten_recipe_drops_what_it_does_not_own(void) {
 }
 
 /**
+ * Parses a recipe written by hand on Windows, its paths separated by backslashes, one of them
+ * escaped: read, its paths separate with `/`, and written back it is the canonical recipe.
+ */
+static int a_recipe_with_backslashes_reads_as_forward_slashes(void) {
+    FILE *input = text_file(
+        "MetaFileClass {\n"
+        " Name \"{0123456789abcDEF}Mod\\GUI\\Fonts\\SDF_FixtureSans32.fnt\"\n"
+        " Configurations {\n"
+        "  FNTResourceClass PC {\n"
+        "   Characters \"..\\\\fixture.charset.txt\"\n"
+        "   SourceFile \"Sources\\Fixture-Regular.ttf\"\n"
+        "  }\n"
+        " }\n"
+        "}\n");
+    FILE       *output = temporary();
+    font_recipe recipe;
+    edds_error  error;
+    char       *written;
+
+    CHECK(input != NULL && output != NULL);
+    CHECK(font_recipe_parse(input, &recipe, &error) == EDDS_OK);
+    CHECK(strcmp(recipe.source_file, "Sources/Fixture-Regular.ttf") == 0);
+    CHECK(strcmp(recipe.characters, "../fixture.charset.txt") == 0);
+
+    CHECK(font_recipe_write(output, &recipe, &error) == EDDS_OK);
+    written = contents(output);
+    CHECK(written != NULL && strcmp(written, canonical_recipe) == 0);
+
+    free(written);
+    fclose(input);
+    fclose(output);
+
+    return 1;
+}
+
+/**
  * Writes a recipe built in memory that names no character file: the text has no Characters line
  * at all, and still its FontSize.
  */
@@ -689,6 +725,7 @@ int main(void) {
     const int passed =
         a_recipe_reads_back_exactly_what_was_written() &&
         a_rewritten_recipe_drops_what_it_does_not_own() &&
+        a_recipe_with_backslashes_reads_as_forward_slashes() &&
         a_recipe_without_characters_writes_none() &&
         an_unreadable_recipe_is_refused_with_its_reason() &&
         only_the_guid_of_a_recipe_about_to_be_replaced_matters() &&

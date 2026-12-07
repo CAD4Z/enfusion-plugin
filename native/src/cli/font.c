@@ -297,6 +297,30 @@ static int read_file(const cli_char *path, uint64_t limit, uint8_t **data, size_
 
 /* --- Recipe paths ----------------------------------------------------------------------------- */
 
+/**
+ * Copies a resource name given on the command line into the recipe, with forward slashes for any
+ * backslashes, as a recipe read from a file gets them. Returns 0 when it is not UTF-8 or does not
+ * fit.
+ */
+static int copy_resource_name(const cli_char *given, font_recipe *recipe) {
+    char     *name = utf8_of(given);
+    const int fits = name != NULL && strlen(name) < sizeof recipe->name;
+
+    if (fits) {
+        memcpy(recipe->name, name, strlen(name) + 1u);
+
+        for (char *at = recipe->name; *at != '\0'; ++at) {
+            if (*at == '\\') {
+                *at = '/';
+            }
+        }
+    }
+
+    free(name);
+
+    return fits;
+}
+
 /** Whether a recipe path is absolute: a separator first, or a `:` second, as in `C:`. */
 static int absolute_recipe_path(const char *path) {
     return path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
@@ -784,19 +808,8 @@ static edds_status recipe_from_meta(const font_options *options, font_paths *pat
     }
 
     /* A resource name on the command line takes the place of the recipe's, when it fits. */
-    if (options->resource_name != NULL) {
-        char     *name = utf8_of(options->resource_name);
-        const int fits = name != NULL && strlen(name) < sizeof recipe->name;
-
-        if (fits) {
-            memcpy(recipe->name, name, strlen(name) + 1u);
-        }
-
-        free(name);
-
-        if (!fits) {
-            return refuse(error, EDDS_INVALID_INPUT, "invalid-resource-name", "The resource name does not fit a recipe.");
-        }
+    if (options->resource_name != NULL && !copy_resource_name(options->resource_name, recipe)) {
+        return refuse(error, EDDS_INVALID_INPUT, "invalid-resource-name", "The resource name does not fit a recipe.");
     }
 
     /* The recipe `X.fnt.meta` is for the font `X.fnt` and its atlas `X.edds`. */
@@ -869,15 +882,9 @@ static edds_status recipe_from_input(const font_options *options, font_paths *pa
     }
 
     /* The resource name, as UTF-8 that fits the recipe. */
-    text = utf8_of(options->resource_name);
-
-    if (text == NULL || strlen(text) >= sizeof recipe->name) {
-        free(text);
+    if (!copy_resource_name(options->resource_name, recipe)) {
         return refuse(error, EDDS_INVALID_INPUT, "invalid-resource-name", "The resource name does not fit a recipe.");
     }
-
-    memcpy(recipe->name, text, strlen(text) + 1u);
-    free(text);
 
     /* The source font, as a path relative to the font's folder. */
     text = relative_to(paths->folder, options->input);

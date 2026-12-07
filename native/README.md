@@ -220,7 +220,9 @@ MetaFileClass {
 ```
 
 `--meta` rebuilds a font from its recipe; `--input` makes a new font and a new recipe. `SourceFile`
-and `Characters` are relative to the folder of the recipe, with forward slashes. `FontSize` is the
+and `Characters` are relative to the folder of the recipe, with forward slashes; backslashes in
+them, in the resource path of `Name` and in `--resource-name` are read as forward slashes, and
+written back so. `FontSize` is the
 atlas size in pixels, 8 to 40, 32 when absent. Without `Characters` the font holds the built-in
 set: Basic Latin, Latin-1 and Cyrillic U+0400–U+045F. The recipe is always written back in
 canonical form: unknown fields and other platforms are dropped, and only the GUID is carried over

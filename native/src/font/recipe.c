@@ -63,6 +63,18 @@ static int size_value(const char *text, uint32_t *value) {
 }
 
 /**
+ * Turns every backslash of a path into a forward slash. A recipe written by hand on Windows may
+ * separate with either; the canonical recipe, and the engine, separate with `/`.
+ */
+static void forward_slashes(char *path) {
+    for (; *path != '\0'; ++path) {
+        if (*path == '\\') {
+            *path = '/';
+        }
+    }
+}
+
+/**
  * Reads the settings of the PC configuration, up to its closing brace, into `recipe`. A setting
  * given twice or with the wrong kind of value is refused, and a SourceFile is required; any other
  * setting is skipped.
@@ -127,6 +139,8 @@ static edds_status parse_pc(meta_scanner *scan, font_recipe *recipe, edds_error 
             font_fail(error, "malformed-setting", "Font recipe setting %s must be a quoted path.", key.text);
             return EDDS_INVALID_INPUT;
         }
+
+        forward_slashes(bit == SETTING_SOURCE ? recipe->source_file : recipe->characters);
     }
 
     if ((seen & SETTING_SOURCE) == 0 || recipe->source_file[0] == '\0') {
@@ -268,6 +282,7 @@ static edds_status parse(FILE *input, font_recipe *recipe, char guid[EDDS_METADA
             }
 
             (void)meta_copy_text(recipe->name, sizeof recipe->name, name);
+            forward_slashes(recipe->name);
         } else if (strcmp(key.text, "Configurations") == 0 && recipe != NULL) {
             if (found_configurations || field.kind != META_TOKEN_OPEN) {
                 status = malformed(error, "it must hold one Configurations block");

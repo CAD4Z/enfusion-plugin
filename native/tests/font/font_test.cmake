@@ -190,6 +190,25 @@ hash_font(after)
 if(NOT before_fnt STREQUAL after_fnt OR NOT before_edds STREQUAL after_edds OR NOT before_meta STREQUAL after_meta)
   message(FATAL_ERROR "a refused recipe still changed the font")
 endif()
+
+# A recipe written by hand with backslashes is read with forward slashes, and written back so.
+string(REPLACE "/" "\\" backslashed "${recipe_text}")
+file(WRITE "${recipe}" "${backslashed}")
+execute_process(
+  COMMAND "${CLI}" font generate --machine --protocol 1 --meta "${recipe}"
+  RESULT_VARIABLE exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+file(READ "${recipe}" rewritten)
+if(NOT exit EQUAL 0 OR NOT rewritten STREQUAL recipe_text)
+  message(FATAL_ERROR "a recipe with backslashes was refused or not made canonical: ${output}${error}\n${rewritten}")
+endif()
+execute_process(
+  COMMAND "${CLI}" font generate --machine --protocol 1 --meta "${recipe}"
+    --resource-name "Fixture\\GUI\\Fonts\\SDF_FixtureSans32.fnt"
+  RESULT_VARIABLE exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+file(READ "${recipe}" rewritten)
+if(NOT exit EQUAL 0 OR NOT rewritten STREQUAL recipe_text)
+  message(FATAL_ERROR "a resource name with backslashes was refused or not made canonical: ${output}${error}\n${rewritten}")
+endif()
 file(WRITE "${recipe}" "${recipe_text}")
 
 # A new font over an existing one keeps that font's identity and nothing else of its recipe; the
