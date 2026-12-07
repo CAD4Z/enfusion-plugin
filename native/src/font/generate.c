@@ -200,22 +200,37 @@ static edds_status prepare_job(const font_face *face, glyph_job *job, double sca
         return status;
     }
 
-    job->advance = (int32_t)rounded(advance * scale);
+    /*
+     * The advance and every edge of the box, rounded outwards to whole pixels, must fit the 16-bit
+     * fields of a FNT. They are checked while still in double, before a cast could wrap them.
+     */
+    {
+        const double advance_pixels = rounded(advance * scale);
+        const int    outlined       = font_shape_bounds(&job->boundary, box);
 
-    /* The box, its edges rounded outwards to whole pixels; an empty outline leaves it as it was. */
-    if (font_shape_bounds(&job->boundary, box)) {
-        job->box_x  = (int32_t)floor(box[0]);
-        job->box_y  = (int32_t)ceil(box[3]);
-        job->width  = (uint32_t)((int32_t)ceil(box[2]) - job->box_x);
-        job->height = (uint32_t)(job->box_y - (int32_t)floor(box[1]));
+        if (advance_pixels < INT16_MIN ||
+            advance_pixels > INT16_MAX ||
+            (outlined &&
+                (floor(box[0]) < INT16_MIN ||
+                    ceil(box[2]) > INT16_MAX ||
+                    floor(box[1]) < INT16_MIN ||
+                    ceil(box[3]) > INT16_MAX))) {
+            font_fail(error, "glyph-too-large", "A glyph is too large for an atlas.");
+            return EDDS_UNSUPPORTED_FORMAT;
+        }
+
+        job->advance = (int32_t)advance_pixels;
+
+        /* An empty outline leaves the box as it was. */
+        if (outlined) {
+            job->box_x  = (int32_t)floor(box[0]);
+            job->box_y  = (int32_t)ceil(box[3]);
+            job->width  = (uint32_t)((int32_t)ceil(box[2]) - job->box_x);
+            job->height = (uint32_t)(job->box_y - (int32_t)floor(box[1]));
+        }
     }
 
-    if (job->box_x < INT16_MIN ||
-        job->box_y > INT16_MAX ||
-        job->width > 4096u ||
-        job->height > 4096u ||
-        job->advance < INT16_MIN ||
-        job->advance > INT16_MAX) {
+    if (job->width > 4096u || job->height > 4096u) {
         font_fail(error, "glyph-too-large", "A glyph is too large for an atlas.");
         return EDDS_UNSUPPORTED_FORMAT;
     }

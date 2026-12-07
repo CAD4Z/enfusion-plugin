@@ -34,10 +34,15 @@ typedef enum font_fixture_variant {
      * The KERN font whose `kern` table is malformed: its second subtable claims more pairs than the
      * table holds. A correct reader takes no pairs from it, and still makes the font.
      */
-    FONT_FIXTURE_KERN_BROKEN
+    FONT_FIXTURE_KERN_BROKEN,
+    /**
+     * One glyph, for A: a small square far to the right of its origin, in an em of 16 units. At
+     * size 32 its box starts past what the 16-bit fields of a FNT hold.
+     */
+    FONT_FIXTURE_FAR
 } font_fixture_variant;
 
-/** The em of every fixture font, in font units. */
+/** The em of every fixture font but the far one, in font units. */
 #define FONT_FIXTURE_UNITS_PER_EM  1000u
 /** The crowded font maps a run of consecutive characters: the first of them, and how many. */
 #define FONT_FIXTURE_CROWDED_FIRST 0x4E00u
@@ -77,8 +82,8 @@ size_t font_fixture_codes(font_fixture_variant variant, const uint32_t **codes);
 
 /**
  * Fills *outline with the outline of a character the variant maps, and returns 1. Returns 0 when
- * the variant does not map the character or memory runs out. The caller frees the outline with
- * font_fixture_outline_free.
+ * the variant does not map the character, is the far font, or memory runs out. The caller frees the
+ * outline with font_fixture_outline_free.
  */
 int font_fixture_outline_of(font_fixture_variant variant, uint32_t code, font_fixture_outline *outline);
 

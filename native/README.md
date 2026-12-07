@@ -295,7 +295,8 @@ exit categories are those of `edds`. Every offset and length in the TrueType fil
 before it is followed. Hard limits: a font file of 64 MiB (`font-file-limit`); 16384 points, 4096
 contours and 4096 components per glyph, components nested 16 deep (`glyph-size-limit`); 8192
 characters (`character-set-limit`) and a character file of 1 MiB (`character-file-limit`). A glyph
-whose box does not fit an atlas is `glyph-too-large`. Kerning that cannot be read — malformed
+whose box does not fit an atlas, or whose advance or box edges in pixels do not fit the 16-bit
+fields of a FNT, is `glyph-too-large`. Kerning that cannot be read — malformed
 (`malformed-kerning`), or past 2^20 pairs or 4096 pair subtables in the `kern` feature
 (`kerning-limit`) — costs the font its kerning, not the font: it is made without pairs, with a
 warning that says why.

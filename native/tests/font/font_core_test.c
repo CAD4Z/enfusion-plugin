@@ -670,6 +670,20 @@ static int kerning_that_cannot_be_read_costs_the_kerning_not_the_font(void) {
     return 1;
 }
 
+/**
+ * Generates the far font, whose one glyph starts 34000 pixels to the right of its origin at size
+ * 32: past the 16-bit box of a FNT, so it is refused rather than written wrapped round.
+ */
+static int a_glyph_past_sixteen_bits_is_refused(void) {
+    font_output output;
+    edds_error  error;
+
+    CHECK(generated(FONT_FIXTURE_FAR, &output, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "glyph-too-large") == 0);
+
+    return 1;
+}
+
 /** Runs the tests in order, stopping at the first that fails. Exits 0 when all pass, 1 if not. */
 int main(void) {
     const int passed =
@@ -686,7 +700,8 @@ int main(void) {
         strokes_thinner_than_an_atlas_pixel_are_reported() &&
         a_source_says_its_typographic_names_first() &&
         a_gpos_without_kerning_leaves_the_kern_table_in_charge() &&
-        kerning_that_cannot_be_read_costs_the_kerning_not_the_font();
+        kerning_that_cannot_be_read_costs_the_kerning_not_the_font() &&
+        a_glyph_past_sixteen_bits_is_refused();
 
     return passed ? 0 : 1;
 }

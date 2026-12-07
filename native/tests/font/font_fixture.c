@@ -268,6 +268,7 @@ static const uint32_t kern_codes[] = {
     0x0020, 0x0041, 0x0048, 0x004F, 0x0054, 0x0056, 0x0061, 0x006F, 0x00A0, 0x00A8, 0x00AA, 0x00AF,
     0x00C4, 0x00C5, 0x01DE, 0x0426, 0x2C6F
 };
+static const uint32_t far_codes[] = { 0x0041 };
 
 /** Whether a variant is the KERN font, with its glyphs, names, metrics and `kern` table. */
 static int kern_variant(font_fixture_variant variant) {
@@ -807,16 +808,16 @@ static buffer *new_table(font_builder *font, const char *tag) {
 }
 
 /**
- * Writes the `head` table: the units per em, the box given, and whether `loca` holds long
+ * Writes the `head` table: the units per em and the box given, and whether `loca` holds long
  * offsets. The 32 bits at offset 8 are left 0 for assemble to fill in.
  */
-static void head_table(buffer *out, int long_offsets, const int box[4]) {
+static void head_table(buffer *out, int units_per_em, int long_offsets, const int box[4]) {
     put32(out, 0x00010000u);
     put32(out, 0x00010000u);
     put32(out, 0);
     put32(out, 0x5F0F3CF5u);
     put16(out, 0x000B);
-    put16(out, FONT_FIXTURE_UNITS_PER_EM);
+    put16(out, units_per_em);
 
     for (int at = 0; at < 4; ++at) {
         put32(out, 0);
@@ -1111,15 +1112,16 @@ static void cmap_format12(buffer *out, uint32_t first, uint32_t count, uint16_t 
 }
 
 /**
- * Writes the `cmap` table: a format 4 subtable for every variant but the crowded one, and a format
- * 12 one for every variant but the KERN ones. The crowded font maps its run of characters to
- * glyphs 1 on.
+ * Writes the `cmap` table: a format 4 subtable for every variant but the crowded and far ones, and
+ * a format 12 one for every variant but the KERN ones. The crowded font maps its run of characters
+ * to glyphs 1 on, the far one A to glyph 1.
  */
 static void cmap_table(buffer *out, font_fixture_variant variant) {
     buffer         format4 = { 0 }, format12 = { 0 };
     const int      crowded = variant == FONT_FIXTURE_CROWDED;
+    const int      far     = variant == FONT_FIXTURE_FAR;
     const int      with12  = !kern_variant(variant);
-    const int      with4   = !crowded;
+    const int      with4   = !crowded && !far;
     const unsigned count   = (unsigned)with4 + (unsigned)with12;
     size_t         offset  = 4u + 8u * count;
 
@@ -1128,8 +1130,12 @@ static void cmap_table(buffer *out, font_fixture_variant variant) {
         cmap_format4(&format4);
     }
 
-    if (with12) {
-        cmap_format12(&format12, crowded ? FONT_FIXTURE_CROWDED_FIRST : 0u, crowded ? FONT_FIXTURE_CROWDED_COUNT : 0u, 1);
+    if (crowded) {
+        cmap_format12(&format12, FONT_FIXTURE_CROWDED_FIRST, FONT_FIXTURE_CROWDED_COUNT, 1);
+    } else if (far) {
+        cmap_format12(&format12, 0x41u, 1u, 1);
+    } else if (with12) {
+        cmap_format12(&format12, 0u, 0u, 1);
     }
 
     /* A zero, the subtable count, and a record per subtable: two ids and where it starts. */
@@ -1755,30 +1761,37 @@ static test_bytes truetype(font_fixture_variant variant) {
 
     /* What the variant decides. */
     const int      crowded      = variant == FONT_FIXTURE_CROWDED;
+    const int      far          = variant == FONT_FIXTURE_FAR;
     const int      long_offsets = !kern_variant(variant);
-    const unsigned glyph_count  = crowded ? FONT_FIXTURE_CROWDED_COUNT + 1u : GID_COUNT;
-    const unsigned metrics      = kern_variant(variant) ? GID_EMOJI + 1u : (crowded ? 2u : GID_COUNT);
+    const unsigned shaped       = crowded ? FONT_FIXTURE_CROWDED_COUNT : 1u;
+    const unsigned glyph_count  = crowded || far ? shaped + 1u : GID_COUNT;
+    const unsigned metrics      = kern_variant(variant) ? GID_EMOJI + 1u : (crowded || far ? 2u : GID_COUNT);
     const int      box[4]       = { -200, -200, 1100, 1100 };
 
     /* The table being written. */
     buffer *table;
 
-    if (crowded) {
-        /* The shape of every glyph of the crowded font: the em square. */
-        static const font_fixture_point em_points[] = { RECT(0, 0, 1000, 1000) };
-        static const size_t             em_ends[]   = { 4 };
-        static const simple_glyph       em_glyph    = { em_points, 4, em_ends, 1 };
+    if (crowded || far) {
+        /*
+         * The shape of every glyph of the crowded font: the em square. The far font's one glyph is
+         * a square 4 units wide, 17000 units to the right of its origin.
+         */
+        static const font_fixture_point em_points[]  = { RECT(0, 0, 1000, 1000) };
+        static const font_fixture_point far_points[] = { RECT(17000, 0, 17004, 4) };
+        static const size_t             em_ends[]    = { 4 };
+        static const simple_glyph       em_glyph     = { em_points, 4, em_ends, 1 };
+        static const simple_glyph       far_glyph    = { far_points, 4, em_ends, 1 };
 
         /* Its glyph data, padded to 4 bytes. */
         buffer em = { 0 };
 
-        simple_glyph_data(&em_glyph, &em);
+        simple_glyph_data(far ? &far_glyph : &em_glyph, &em);
         pad_to(&em, 4);
 
-        /* An empty .notdef, then the em square once per glyph: loca cannot share one range. */
+        /* An empty .notdef, then the shape once per glyph: loca cannot share one range. */
         put32(&loca, 0);
 
-        for (unsigned at = 1; at <= FONT_FIXTURE_CROWDED_COUNT; ++at) {
+        for (unsigned at = 1; at <= shaped; ++at) {
             put32(&loca, (uint32_t)glyf.size);
             put_buffer(&glyf, &em);
         }
@@ -1810,7 +1823,7 @@ static test_bytes truetype(font_fixture_variant variant) {
 
     /* The tables, each into a buffer of its own; assemble puts them in order by tag. */
     table = new_table(&font, "head");
-    head_table(table, long_offsets, box);
+    head_table(table, far ? 16 : (int)FONT_FIXTURE_UNITS_PER_EM, long_offsets, box);
     table = new_table(&font, "hhea");
     hhea_table(table, metrics);
     table = new_table(&font, "maxp");
@@ -1830,6 +1843,11 @@ static test_bytes truetype(font_fixture_variant variant) {
         for (unsigned at = 2; at < glyph_count; ++at) {
             put16(table, 0);
         }
+    } else if (far) {
+        put16(table, 10);
+        put16(table, 0);
+        put16(table, 10);
+        put16(table, 17000);
     } else {
         for (unsigned glyph = 0; glyph < GID_COUNT; ++glyph) {
             if (glyph < metrics) {
@@ -1927,7 +1945,7 @@ test_bytes font_fixture(font_fixture_variant variant) {
         {
             const int box[4] = { 0, 0, 1000, 1000 };
 
-            head_table(table, 0, box);
+            head_table(table, FONT_FIXTURE_UNITS_PER_EM, 0, box);
         }
 
         return assemble(&font, 0x4F54544Fu);
@@ -1949,6 +1967,10 @@ size_t font_fixture_codes(font_fixture_variant variant, const uint32_t **codes) 
         case FONT_FIXTURE_KERN_BROKEN:
             *codes = kern_codes;
             return sizeof kern_codes / sizeof kern_codes[0];
+
+        case FONT_FIXTURE_FAR:
+            *codes = far_codes;
+            return 1;
 
         default:
             *codes = NULL;
@@ -1977,7 +1999,8 @@ int font_fixture_outline_of(font_fixture_variant variant, uint32_t code, font_fi
         }
     }
 
-    if (!known || glyph == 0) {
+    /* The far font's one glyph is not of the glyph table. */
+    if (!known || glyph == 0 || variant == FONT_FIXTURE_FAR) {
         return 0;
     }
 

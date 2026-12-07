@@ -262,6 +262,8 @@ endforeach()
 expect_refusal("an atlas over 4096" 4 atlas-too-large
   font generate --machine --protocol 1 --input "${work}/fixture-crowded.ttf" --output "${refused}"
   --resource-name R.fnt --size 40 --characters "${work}/crowded.charset.txt")
+expect_refusal("a glyph past the 16-bit box of a FNT" 4 glyph-too-large
+  font generate --machine --protocol 1 --input "${work}/fixture-far.ttf" --output "${refused}" --resource-name R.fnt)
 foreach(member IN ITEMS "${refused}" "${work}/out/SDF_Refused.edds" "${refused}.meta")
   if(EXISTS "${member}")
     message(FATAL_ERROR "a refused font wrote ${member}")
