@@ -25,6 +25,29 @@ export async function existingOf(root: vscode.Uri, plan: InitPlan): Promise<stri
 }
 
 /**
+ * The files of the plan that are there already and that the plan adds to, but that could not be
+ * added to: written in something other than UTF-8, which `editFile` refuses. Asked before anything
+ * is written, because finding out halfway leaves half a mod behind — its `mod.enf` written, which
+ * is what refuses the next attempt as a mod that is there already.
+ */
+export async function unmergeableOf(root: vscode.Uri, plan: InitPlan): Promise<string[]> {
+  const found = await Promise.all(
+    plan.files
+      .filter((file) => file.merge === 'lines')
+      .map(async (file) => {
+        const uri = uriOf(root, file.path);
+        if (!(await exists(uri))) {
+          return [];
+        }
+
+        return utf8Of(await vscode.workspace.fs.readFile(uri)) === undefined ? [file.path] : [];
+      }),
+  );
+
+  return found.flat();
+}
+
+/**
  * The plan, carried out under the folder given: the folders first, so the empty ones are made as
  * well, and then the files. A file writes its own folders, so the two lists need not agree.
  */
@@ -75,10 +98,8 @@ export async function editFile(
 ): Promise<boolean> {
   const bytes = await vscode.workspace.fs.readFile(uri);
   const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-  let source: string;
-  try {
-    source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
+  const source = utf8Of(bytes);
+  if (source === undefined) {
     throw new Error(`${uri.fsPath} is not UTF-8, so it was not edited: save it as UTF-8 first.`);
   }
 
@@ -96,6 +117,15 @@ export async function editFile(
   }
 
   return true;
+}
+
+/** The text, BOM and all, or undefined where the bytes are not UTF-8. */
+function utf8Of(bytes: Uint8Array): string | undefined {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A new file, written only where nothing is: false, and nothing written, where something is. */

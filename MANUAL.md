@@ -304,7 +304,8 @@ server is put up with (file patching let in, no signatures checked, noon), a
 `Workbench\dayz.gproj` beside the prefix root
 (see [the work drive and Workbench](#the-work-drive-and-workbench)), and a `.gitignore` that
 closes off the pbo, the logs and the private key — or, where the folder has a `.gitignore` already,
-the lines it lacks added at its end under a heading of their own. The mod is linked onto the work
+the lines it lacks added at its end under a heading of their own; one that is not UTF-8 cannot be
+added to, and the mod is refused over it with nothing written. The mod is linked onto the work
 drive as soon as it is made, so it can be built on the spot. The script module paths in `CfgMods`
 are the same in both layouts, so a mod moves from one layout to the other by moving files rather
 than by rewriting its config.

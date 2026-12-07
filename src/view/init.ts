@@ -60,6 +60,7 @@ import {
   holds,
   requireAddon,
   textOf,
+  unmergeableOf,
 } from '../platform/init';
 import { readMachineSettings } from '../platform/machine';
 import { makeLinks, platformRefusal, readLinks, readWorkDrive } from '../platform/workDrive';
@@ -404,6 +405,18 @@ class InitCommands {
     const existing = await existingOf(root, plan);
     if (existing.length > 0) {
       const message = `${what} was not made: ${existing.join(', ')} would be written over.`;
+      this.log.warn(message);
+      await vscode.window.showErrorMessage(message);
+      return false;
+    }
+
+    // Asked before anything is written: a file that cannot be added to found halfway through
+    // leaves half of what was asked for behind, and that half refuses the next attempt.
+    const unmergeable = await unmergeableOf(root, plan);
+    if (unmergeable.length > 0) {
+      const message =
+        `${what} was not made: ${unmergeable.join(', ')} is not UTF-8, so the lines it lacks ` +
+        'could not be added to it. Save it as UTF-8 and try again.';
       this.log.warn(message);
       await vscode.window.showErrorMessage(message);
       return false;
