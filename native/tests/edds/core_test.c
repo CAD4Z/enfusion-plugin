@@ -1845,6 +1845,124 @@ static int every_pixel_is(const uint8_t *rgba, size_t size, uint8_t red, uint8_t
     return 1;
 }
 
+/** Writes `value` as a little-endian 32-bit word at `at`. */
+static void put_word(uint8_t *at, uint32_t value) {
+    at[0] = (uint8_t)value;
+    at[1] = (uint8_t)(value >> 8);
+    at[2] = (uint8_t)(value >> 16);
+    at[3] = (uint8_t)(value >> 24);
+}
+
+/**
+ * Whether a DDS converts without mips, its 4x4 top level every pixel opaque black: 1 if so, 0 if
+ * not.
+ */
+static int dds_converts_to_opaque_black(const uint8_t *bytes, size_t size) {
+    edds_info info;
+    uint8_t  *rgba      = NULL;
+    size_t    rgba_size = 0;
+    int       black;
+
+    if (!decoded_through_convert(bytes, size, EDDS_SOURCE_DDS, 0, &info, &rgba, &rgba_size)) {
+        return 0;
+    }
+
+    black = info.width == 4u && info.height == 4u && rgba_size == 4u * 4u * 4u && every_pixel_is(rgba, rgba_size, 0, 0, 0);
+    edds_free(rgba);
+
+    return black;
+}
+
+/**
+ * DDS headers as Pillow and DirectXTex write them are read, and the checks beside them still
+ * refuse. Pillow: a block format with a bit count of 32 and a wrong linear size. DirectXTex: the
+ * mip count flag on a single level, BC4 and BC5 by their four-character codes, and an alpha mode
+ * in the DX10 header. Still refused: other pixel format flags beside a code, a block format under
+ * a pitch, the mip count flag with a count of 0 or beside the COMPLEX bit, premultiplied alpha.
+ */
+static int dds_headers_of_common_writers_are_read(void) {
+    /* The 4x4 top-only DXT1 and DXT5 DDS of zeros, each changed and put back below. */
+    test_bytes dxt1 = fixture_dds_dxt1_top();
+    test_bytes dxt5 = fixture_dds_dxt5_top();
+
+    /* A 4x4 DX10 BC1 DDS of one block of zeros. */
+    static const uint8_t zero8[8] = { 0 };
+    test_bytes           dx10     = fixture_dds_dx10_top(71, zero8, sizeof zero8, 0);
+
+    edds_error error;
+
+    CHECK(dxt1.data != NULL && dxt5.data != NULL && dx10.data != NULL);
+
+    /* Pillow: a bit count of 32 after the code, and the linear size 44 for a level of 8 bytes. */
+    put_word(dxt1.data + 88, 32u);
+    put_word(dxt1.data + 20, 44u);
+    CHECK(dds_converts_to_opaque_black(dxt1.data, dxt1.size));
+
+    /* A pitch instead of the linear size is still refused for a block format; then put back. */
+    put_word(dxt1.data + 8, 0x0000100fu);
+    CHECK(refused_by(dxt1.data, dxt1.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-pitch") == 0);
+    put_word(dxt1.data + 8, 0x00081007u);
+
+    /* The alpha pixels flag beside the code is still refused; then put back. */
+    put_word(dxt1.data + 80, 0x00000005u);
+    CHECK(refused_by(dxt1.data, dxt1.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-format") == 0);
+    put_word(dxt1.data + 80, 0x00000004u);
+
+    /* DirectXTex: the mip count flag with a count of 1. */
+    put_word(dxt1.data + 8, 0x000a1007u);
+    put_word(dxt1.data + 28, 1u);
+    CHECK(dds_converts_to_opaque_black(dxt1.data, dxt1.size));
+
+    /* The flag with a count of 0, and the flag beside the COMPLEX bit, are still refused. */
+    put_word(dxt1.data + 28, 0u);
+    CHECK(refused_by(dxt1.data, dxt1.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-mip-layout") == 0);
+    put_word(dxt1.data + 28, 1u);
+    put_word(dxt1.data + 108, 0x00001008u);
+    CHECK(refused_by(dxt1.data, dxt1.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-mip-layout") == 0);
+    put_word(dxt1.data + 108, 0x00001000u);
+
+    /* BC4 by its codes, on the 8-byte block; a signed BC4 is not read. */
+    memcpy(dxt1.data + 84, "BC4U", 4);
+    CHECK(dds_converts_to_opaque_black(dxt1.data, dxt1.size));
+    memcpy(dxt1.data + 84, "ATI1", 4);
+    CHECK(dds_converts_to_opaque_black(dxt1.data, dxt1.size));
+    memcpy(dxt1.data + 84, "BC4S", 4);
+    CHECK(refused_by(dxt1.data, dxt1.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-format") == 0);
+
+    /* BC5 by its codes, on the 16-byte block. */
+    memcpy(dxt5.data + 84, "BC5U", 4);
+    CHECK(dds_converts_to_opaque_black(dxt5.data, dxt5.size));
+    memcpy(dxt5.data + 84, "ATI2", 4);
+    CHECK(dds_converts_to_opaque_black(dxt5.data, dxt5.size));
+
+    /* DX10 with a bit count after the code, and the straight and opaque alpha modes. */
+    put_word(dx10.data + 88, 32u);
+    CHECK(dds_converts_to_opaque_black(dx10.data, dx10.size));
+    put_word(dx10.data + 144, 1u);
+    CHECK(dds_converts_to_opaque_black(dx10.data, dx10.size));
+    put_word(dx10.data + 144, 3u);
+    CHECK(dds_converts_to_opaque_black(dx10.data, dx10.size));
+
+    /* Premultiplied and custom alpha are refused. */
+    put_word(dx10.data + 144, 2u);
+    CHECK(refused_by(dx10.data, dx10.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-alpha-mode") == 0);
+    put_word(dx10.data + 144, 4u);
+    CHECK(refused_by(dx10.data, dx10.size, EDDS_SOURCE_DDS, &error) == EDDS_UNSUPPORTED_FORMAT);
+    CHECK(strcmp(error.code, "unsupported-dds-alpha-mode") == 0);
+
+    fixture_free(dx10);
+    fixture_free(dxt5);
+    fixture_free(dxt1);
+
+    return 1;
+}
+
 /**
  * The 16x8 YCbCr JPEG fixture, two flat DC-only MCUs, converted without mips: BGRX in one level,
  * grey 78 in the left half and grey 178 in the right, every pixel opaque.
@@ -4211,6 +4329,7 @@ int main(void) {
         dds_supplied_levels_are_removed_from_the_large_end() &&
         dds_top_level_generates_but_cannot_claim_a_supplied_chain() &&
         dds_refusals_are_precise_and_atomic() &&
+        dds_headers_of_common_writers_are_read() &&
         dds_source_matrix_covers_legacy_blocks_and_dx10_supplied_levels() &&
         dds_alpha_branch_scans_every_supplied_level() &&
         uncompressed_tga_converts_through_the_public_edds_seam() &&

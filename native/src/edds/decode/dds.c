@@ -33,6 +33,11 @@ enum {
     /** The resource dimension of a 2D texture, at byte 132 in the DX10 header. */
     DDS_RESOURCE_DIMENSION_TEXTURE2D = 3,
 
+    /** The alpha modes this decoder reads, at byte 144 in the DX10 header. */
+    DDS_ALPHA_MODE_UNKNOWN  = 0,
+    DDS_ALPHA_MODE_STRAIGHT = 1,
+    DDS_ALPHA_MODE_OPAQUE   = 3,
+
     /** The DXGI format codes, at byte 128 in the DX10 header, that dx10_format knows. */
     DXGI_FORMAT_R8G8_UNORM     = 49,
     DXGI_FORMAT_R8_UNORM       = 61,
@@ -80,17 +85,21 @@ static int all_zero(const uint8_t *bytes, size_t size) {
 
 /**
  * The pixel format of a file without a DX10 header, read from the pixel format flags at byte 80:
- * DXT1 or DXT5 by four-character code, or 32-bit BGRA or BGRX by bit masks. Anything else is
- * EDDS_PIXEL_UNKNOWN. `*declares_alpha` is set for DXT5 and BGRA.
+ * DXT1, DXT5, BC4 or BC5 by four-character code, or 32-bit BGRA or BGRX by bit masks. Anything
+ * else is EDDS_PIXEL_UNKNOWN. `*declares_alpha` is set for DXT5 and BGRA.
  */
 static edds_pixel_format legacy_format(const uint8_t *header, int *declares_alpha) {
     const uint32_t flags = edds_u32le(header + 80);
 
     *declares_alpha = 0;
 
-    /* A four-character code at byte 84, with nothing else set and the 20 bytes after it zero. */
+    /*
+     * A four-character code at byte 84, with no other pixel format flag set. The bit count and the
+     * masks after it mean nothing beside a code and are not read: Pillow writes a bit count of 32
+     * there for its block formats.
+     */
     if ((flags & DDPF_FOURCC) != 0) {
-        if (flags != DDPF_FOURCC || !all_zero(header + 88, 20)) {
+        if (flags != DDPF_FOURCC) {
             return EDDS_PIXEL_UNKNOWN;
         }
 
@@ -101,6 +110,15 @@ static edds_pixel_format legacy_format(const uint8_t *header, int *declares_alph
         if (memcmp(header + 84, "DXT5", 4) == 0) {
             *declares_alpha = 1;
             return EDDS_PIXEL_DXT5;
+        }
+
+        /* DirectXTex writes BC4 and BC5 as BC4U and BC5U, and as ATI1 and ATI2 for old readers. */
+        if (memcmp(header + 84, "BC4U", 4) == 0 || memcmp(header + 84, "ATI1", 4) == 0) {
+            return EDDS_PIXEL_BC4;
+        }
+
+        if (memcmp(header + 84, "BC5U", 4) == 0 || memcmp(header + 84, "ATI2", 4) == 0) {
+            return EDDS_PIXEL_BC5;
         }
 
         return EDDS_PIXEL_UNKNOWN;
@@ -244,22 +262,24 @@ edds_status edds_decode_dds(FILE *input, edds_decoded_source *image, edds_error 
         goto unsupported;
     }
 
-    /* A mip count of 0 counts as the top level alone. */
-    if (mip_count == 0) {
+    /*
+     * The mips: the top level alone, with no capability bit but TEXTURE, or the complete chain down
+     * to 1 x 1, with the mip count flag and the COMPLEX and MIPMAP bits. The top level alone may
+     * have the mip count flag only with a count of 1, as DirectXTex writes it; without the flag, a
+     * count of 0 also means the top level alone.
+     */
+    if (mip_count == 0 && (flags & DDSD_MIPMAPCOUNT) == 0) {
         mip_count = 1;
     }
 
-    /*
-     * The mips: the top level alone, with no mip count flag and no capability bit but TEXTURE, or
-     * the complete chain down to 1 x 1, with the mip count flag and the COMPLEX and MIPMAP bits.
-     */
-    if (mip_count > EDDS_MAX_MIPS ||
+    if (mip_count == 0 ||
+        mip_count > EDDS_MAX_MIPS ||
         (mip_count != 1u && mip_count != complete_mip_count(width, height)) ||
         (mip_count > 1 &&
             ((flags & DDSD_MIPMAPCOUNT) == 0 ||
                 (caps & (DDSCAPS_COMPLEX | DDSCAPS_MIPMAP)) !=
                     (DDSCAPS_COMPLEX | DDSCAPS_MIPMAP))) ||
-        (mip_count == 1u && ((flags & DDSD_MIPMAPCOUNT) != 0 || caps != DDSCAPS_TEXTURE))) {
+        (mip_count == 1u && caps != DDSCAPS_TEXTURE)) {
         edds_fail(error, "unsupported-dds-mip-layout",
             "DDS input must contain either its top level or one complete largest-to-smallest chain.");
         goto unsupported;
@@ -277,19 +297,31 @@ edds_status edds_decode_dds(FILE *input, edds_decoded_source *image, edds_error 
             goto invalid;
         }
 
-        if (edds_u32le(bytes + 80) != DDPF_FOURCC || !all_zero(bytes + 88, 20)) {
+        /* As in legacy_format, the bit count and masks after the code are not read. */
+        if (edds_u32le(bytes + 80) != DDPF_FOURCC) {
             edds_fail(error, "unsupported-dds-format", "The DDS DX10 pixel descriptor contains legacy fields.");
             goto unsupported;
         }
 
         dxgi = edds_u32le(bytes + 128);
 
-        /* One 2D resource: the dimension at byte 132, 0 at bytes 136 and 144, and 1 at 140. */
+        /* One 2D resource: the dimension at byte 132, 0 at byte 136 and 1 at 140. */
         if (edds_u32le(bytes + 132) != DDS_RESOURCE_DIMENSION_TEXTURE2D ||
             edds_u32le(bytes + 136) != 0 ||
-            edds_u32le(bytes + 140) != 1 ||
-            edds_u32le(bytes + 144) != 0) {
+            edds_u32le(bytes + 140) != 1) {
             edds_fail(error, "unsupported-dds-topology", "DDS arrays, cubes, volumes, and non-2D resources are not supported as input.");
+            goto unsupported;
+        }
+
+        /*
+         * The word at byte 144 holds only an alpha mode, which DirectXTex writes when told to.
+         * Unknown, straight and opaque alpha are read as this decoder reads alpha; premultiplied
+         * and custom alpha are not.
+         */
+        if (edds_u32le(bytes + 144) != DDS_ALPHA_MODE_UNKNOWN &&
+            edds_u32le(bytes + 144) != DDS_ALPHA_MODE_STRAIGHT &&
+            edds_u32le(bytes + 144) != DDS_ALPHA_MODE_OPAQUE) {
+            edds_fail(error, "unsupported-dds-alpha-mode", "Only straight or opaque DDS alpha is supported as input.");
             goto unsupported;
         }
 
@@ -305,18 +337,20 @@ edds_status edds_decode_dds(FILE *input, edds_decoded_source *image, edds_error 
     }
 
     /*
-     * The word at byte 20 must be the tight size of the top level: for a format of separate pixels,
-     * the bytes of one row, under DDSD_PITCH; for a block format, the bytes of the whole level,
-     * under DDSD_LINEARSIZE.
+     * A format of separate pixels needs DDSD_PITCH, and the word at byte 20 must be the tight bytes
+     * of one row: another pitch would mean padded rows. A block format needs DDSD_LINEARSIZE, but
+     * its blocks always lie tight, so the size at byte 20 is not read: Pillow writes a wrong one,
+     * and the exact length of every level is checked against the file below anyway.
      */
     {
-        const uint32_t top_bytes      = edds_gpu_mip_bytes(format, width, height);
-        const uint32_t block          = edds_gpu_block_bytes(format);
-        const uint32_t required_flag  = block == 0 ? DDSD_PITCH : DDSD_LINEARSIZE;
-        const uint32_t expected_pitch = block == 0 ? width * edds_gpu_pixel_bytes(format) : top_bytes;
+        const uint32_t top_bytes     = edds_gpu_mip_bytes(format, width, height);
+        const uint32_t block         = edds_gpu_block_bytes(format);
+        const uint32_t required_flag = block == 0 ? DDSD_PITCH : DDSD_LINEARSIZE;
 
-        if (top_bytes == 0 || (flags & required_flag) == 0 || edds_u32le(bytes + 20) != expected_pitch) {
-            edds_fail(error, "unsupported-dds-pitch", "The DDS source must use the tight pitch or top-level linear size of its format.");
+        if (top_bytes == 0 ||
+            (flags & required_flag) == 0 ||
+            (block == 0 && edds_u32le(bytes + 20) != width * edds_gpu_pixel_bytes(format))) {
+            edds_fail(error, "unsupported-dds-pitch", "The DDS source must state its tight pitch, or a linear size for a block format.");
             goto unsupported;
         }
     }
