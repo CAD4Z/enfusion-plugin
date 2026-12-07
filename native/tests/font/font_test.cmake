@@ -341,6 +341,27 @@ if(NOT before_fnt STREQUAL after_fnt OR NOT before_edds STREQUAL after_edds OR N
 endif()
 expect_no_temps("a font without a recipe")
 
+# A recipe beside the font that cannot be read is there all the same: a font without a recipe is
+# refused over it rather than written beside it. Reading its data is denied to everyone.
+if(CMAKE_HOST_WIN32)
+  set(locked "${work}/out/locked/SDF_Locked32.fnt")
+  file(MAKE_DIRECTORY "${work}/out/locked")
+  file(WRITE "${locked}.meta" "MetaFileClass {\n}\n")
+  file(TO_NATIVE_PATH "${locked}.meta" locked_native)
+  execute_process(COMMAND icacls "${locked_native}" /deny "*S-1-1-0:(RD)" RESULT_VARIABLE exit OUTPUT_QUIET)
+  if(NOT exit EQUAL 0)
+    message(FATAL_ERROR "the recipe could not be made unreadable")
+  endif()
+  execute_process(
+    COMMAND "${CLI}" font generate --machine --protocol 1 --input "${work}/fixture-gpos.ttf" --output "${locked}"
+    RESULT_VARIABLE locked_exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+  execute_process(COMMAND icacls "${locked_native}" /remove:d "*S-1-1-0" OUTPUT_QUIET)
+  string(JSON locked_code ERROR_VARIABLE json_error GET "${output}" error code)
+  if(NOT locked_exit EQUAL 3 OR NOT locked_code STREQUAL "detached-metadata-conflict" OR EXISTS "${locked}")
+    message(FATAL_ERROR "a font without a recipe was written beside one it could not read: ${locked_exit} ${output}${error}")
+  endif()
+endif()
+
 # Invocations that do not say which font, or say it twice, are refused as invocations.
 expect_refusal("a GUID for a font without a recipe" 2 invalid-options
   font generate --machine --protocol 1 --input "${work}/fixture-gpos.ttf" --output "${refused}"

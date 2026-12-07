@@ -124,7 +124,7 @@ int same_path(const cli_char *left, const cli_char *right);
 /** The path with an ASCII suffix appended; malloc'd, or NULL. */
 cli_char *append_suffix(const cli_char *path, const char *suffix);
 
-/** Whether there is a file at `path` that can be opened for reading. */
+/** Whether there is a file at `path`, whether or not it can be opened; a folder is not one. */
 int path_exists(const cli_char *path);
 
 /** A file as a caller saw it: whether it was there, its size, and its time in milliseconds. */
@@ -162,10 +162,16 @@ typedef struct cli_artifact {
     int committed;
 } cli_artifact;
 
-/** Creates and opens the sibling temporary the new file is written to; NULL when it could not. */
+/**
+ * Creates and opens the sibling temporary the new file is written to; NULL, and no temporary name,
+ * when it could not.
+ */
 FILE *create_temporary(cli_artifact *artifact, const char *kind);
 
-/** Moves any file at the destination aside, to a sibling of its own: 1, or 0 when it could not. */
+/**
+ * Moves any file at the destination aside, to a sibling of its own: 1, or 0, and no backup name,
+ * when it could not.
+ */
 int backup_artifact(cli_artifact *artifact, const char *kind, const char *stage);
 
 /** Moves the temporary onto the destination: 1, or 0 when it could not. */

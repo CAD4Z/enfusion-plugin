@@ -341,17 +341,23 @@ static cli_char *temporary_path(const cli_char *output, const char *kind, unsign
     return path;
 }
 
-/** Whether there is a file at `path` that can be opened for reading. */
+/**
+ * Whether there is a file at `path`, as the system lists it: one that cannot be opened, locked or
+ * unreadable, is there all the same. A folder is not a file.
+ */
 int path_exists(const cli_char *path) {
-    FILE *file = open_input(path);
+#ifdef _WIN32
+    wchar_t    *long_path  = cli_long_path(path);
+    const DWORD attributes = long_path == NULL ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(long_path);
 
-    if (file == NULL) {
-        return 0;
-    }
+    free(long_path);
 
-    (void)fclose(file);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+#else
+    struct stat facts;
 
-    return 1;
+    return stat(path, &facts) == 0 && !S_ISDIR(facts.st_mode);
+#endif
 }
 
 /**
@@ -500,9 +506,10 @@ cli_char *append_suffix(const cli_char *path, const char *suffix) {
 }
 
 /**
- * Creates the sibling temporary the new file is written to, and opens it. A name that is taken
- * is passed over, up to 32 attempts; NULL when none of them could be created. The last name tried
- * is kept in `artifact->temporary`.
+ * Creates the sibling temporary the new file is written to, and opens it, its name in
+ * `artifact->temporary`. A name that is taken is passed over, up to 32 attempts; NULL when none of
+ * them could be created, and then no name is kept: the last one tried may be another's file, which
+ * cleanup would remove.
  */
 FILE *create_temporary(cli_artifact *artifact, const char *kind) {
     for (unsigned attempt = 0; attempt < 32u; ++attempt) {
@@ -522,12 +529,17 @@ FILE *create_temporary(cli_artifact *artifact, const char *kind) {
         }
     }
 
+    free(artifact->temporary);
+    artifact->temporary = NULL;
+
     return NULL;
 }
 
 /**
  * Moves the file at the destination aside, to a sibling temporary named after `kind`. 1 when it
- * moved or there was no file there; 0 when it could not be moved, or a test failed `stage`.
+ * moved or there was no file there; 0 when it could not be moved, or a test failed `stage`. When it
+ * could not, no backup name is kept: the last one tried may be another's file, which rollback would
+ * move onto the destination.
  */
 int backup_artifact(cli_artifact *artifact, const char *kind, const char *stage) {
     artifact->had_previous = path_exists(artifact->target);
@@ -549,6 +561,9 @@ int backup_artifact(cli_artifact *artifact, const char *kind, const char *stage)
             return 1;
         }
     }
+
+    free(artifact->backup);
+    artifact->backup = NULL;
 
     return 0;
 }
