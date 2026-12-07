@@ -466,12 +466,14 @@ function addAddonRow(mod: string): HTMLElement {
   );
 }
 
-/** A row that does something rather than opening something: the `+` lines under a mod. */
+/**
+ * A row that does something rather than opening something: the `+` lines under a mod. Pressed
+ * once per press, like the buttons over the list, so a builder console handing the focus back to
+ * it does not start the command again.
+ */
 function actionRow(label: string, title: string, request: PanelRequest): HTMLElement {
   const row = rowButton(title, 'add');
-  row.addEventListener('click', () => {
-    host.postMessage(request);
-  });
+  acts(row, request);
 
   row.append(span('name', label));
   return row;
