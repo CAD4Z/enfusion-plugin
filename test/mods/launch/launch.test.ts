@@ -1448,6 +1448,16 @@ test('a quotation mark in what the manifest puts on a command line is refused', 
   );
 });
 
+/** `-mod=` is one list joined with semicolons, and a semicolon in the mods directory splits it. */
+test('a semicolon in the mods directory is refused before it splits every mod path', () => {
+  const plan = launchPlanOf(
+    input({ target: target({ launch: launch({ modsDirectory: 'D:\\Mods;old' }) }) }),
+  );
+
+  assert.match(plan.refusals.join(' '), /semicolon in its "modsDirectory", "D:\\Mods;old"/);
+  assert.deepEqual(plan.processes, []);
+});
+
 /**
  * A `workspace.enf` owns the launch of every mod under it, so its targets belong to the file
  * rather than to the mods: read once, and listed once, however many mods obey them.

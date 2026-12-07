@@ -1021,9 +1021,21 @@ function unquotableOf(target: LaunchTarget): string[] {
     target.serverConfig ?? '',
   ].find((text) => text.includes('"'));
 
-  return value === undefined
-    ? []
-    : [`${target.configuredBy} has a quotation mark in "${value}", which no path can hold.`];
+  const directory = target.launch.modsDirectory ?? '';
+
+  return [
+    ...(value === undefined
+      ? []
+      : [`${target.configuredBy} has a quotation mark in "${value}", which no path can hold.`]),
+    // `-mod=` and `-serverMod=` are lists joined with semicolons, so one in the folder every mod is
+    // loaded out of splits each of their paths in two. The names are refused it where they are read.
+    ...(directory.includes(';')
+      ? [
+          `${target.configuredBy} has a semicolon in its "modsDirectory", "${directory}": the game ` +
+            'is handed the mods as one list separated by semicolons, so no path in it can hold one.',
+        ]
+      : []),
+  ];
 }
 
 /** What was asked for and will not happen, though the launch goes ahead regardless. */

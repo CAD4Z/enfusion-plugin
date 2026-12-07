@@ -651,6 +651,7 @@ overrides them, while the shared lists remain the default for every other target
 Each `mods` or `serverMods` entry names exactly one folder directly under `modsDirectory`.
 Spaces and hyphens are allowed there because these are folder references rather than class names;
 path separators, Windows path punctuation and semicolons are refused before a path is constructed.
+A `modsDirectory` with a semicolon in it is refused too: `-mod=` is one list joined with semicolons.
 
 ### The client window
 
