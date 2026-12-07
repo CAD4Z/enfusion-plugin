@@ -1,6 +1,5 @@
 /** Decisions made before a font command writes anything; native code owns recipes and generation. */
 import { samePath, windowsFolder } from '../paths';
-import type { EnfusionRoot } from '../texture/textureConversion';
 
 /** The atlas font sizes the engine takes, and the size a new font starts with. */
 export const FONT_SIZE_MIN = 8;
@@ -12,11 +11,20 @@ interface Metadata {
   readonly kind: 'missing' | 'present';
 }
 
+/**
+ * A folder a font may be made in. A prefix root comes with the name of the mod it is linked as,
+ * which is where its resource names start: the mod is `P:\<name>` on the work drive whatever its
+ * folder in the workspace is called.
+ */
+export type FontRoot =
+  | { readonly root: string; readonly prefixRoot?: undefined }
+  | { readonly root: string; readonly prefixRoot: string; readonly name: string };
+
 interface CommandContext {
   readonly platform: string;
   readonly scheme: string;
   readonly file: string;
-  readonly roots: readonly EnfusionRoot[];
+  readonly roots: readonly FontRoot[];
   readonly existing: readonly string[];
   readonly metadata: Metadata;
 }
@@ -70,8 +78,7 @@ export function fontCommandPlanOf(input: FontCommandInput): FontCommandPlan {
   const root = input.roots.filter((root) => within(input.file, root.root))
     .sort((a, b) => samePath(b.root).length - samePath(a.root).length)[0];
   if (root === undefined) return { kind: 'refused', reason: 'The file is outside every discovered Enfusion root in this window.' };
-  const prefixRoot = root.prefixRoot !== undefined && within(targets.output, root.prefixRoot) ? root.prefixRoot : undefined;
-  const registered = prefixRoot !== undefined;
+  const registered = root.prefixRoot !== undefined && within(targets.output, root.prefixRoot);
   if (input.kind === 'regenerate') {
     if (!registered) {
       return { kind: 'refused', reason: 'Fonts outside an Enfusion prefix root have no recipe to regenerate from. Generate the font again from its .ttf.' };
@@ -85,7 +92,7 @@ export function fontCommandPlanOf(input: FontCommandInput): FontCommandPlan {
   }
   const ready = {
     kind: 'ready', ...targets,
-    resourceName: prefixRoot === undefined ? undefined : targets.output.slice(windowsFolder(prefixRoot).length + 1),
+    resourceName: registered ? `${root.name}/${targets.output.slice(trimmed(root.prefixRoot).length + 1)}` : undefined,
     notice: registered ? undefined : 'The recipe was skipped because the font is outside an Enfusion prefix root.',
   } as const;
   if (input.kind === 'regenerate') return { ...ready, action: 'regenerate', replace: [] };
@@ -160,6 +167,11 @@ export function fontCommandRefusalOf(input: Pick<FontCommandInput, 'kind' | 'fil
     return 'The file is outside every discovered Enfusion root in this window.';
   }
   return undefined;
+}
+
+/** A folder without the separator it may end in, so that what follows it starts one character on. */
+function trimmed(folder: string): string {
+  return folder.replace(/[\\/]+$/, '');
 }
 
 function within(file: string, root: string): boolean {

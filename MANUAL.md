@@ -168,7 +168,9 @@ again. The result lists missing characters, also recorded in the Enfusion output
 the recipe in canonical form. Missing or malformed recipes report their reason without replacing
 the font. Both commands offer progress and cancellation; the native generator rolls back failed
 publication of the three files. The atlas gets no `.edds.meta`. Even outside a mod's prefix root,
-a font receives its recipe; its resource name is relative to the discovered root's parent.
+a font receives its recipe; its resource name is the name its mod is linked as, followed by its path
+within the prefix root — `MyModClient/GUI/Fonts/SDF_Sans32.fnt` for a mod in a folder called
+`client` that names itself `MyModClient`, since that is the folder the engine has it in on `P:`.
 
 ## The Mods panel
 

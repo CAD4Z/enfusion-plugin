@@ -4,7 +4,7 @@ import { defaultFontName, fontCommandPlanOf, fontGenerationSummaryOf } from '../
 
 const context = {
   platform: 'win32', scheme: 'file',
-  roots: [{ root: 'C:/Mods/Example', prefixRoot: 'C:/Mods/Example/Example' }],
+  roots: [{ root: 'C:/Mods/Example', prefixRoot: 'C:/Mods/Example/Example', name: 'Example' }],
 };
 
 test('generating a font plans three siblings and its Workbench resource name', () => {
@@ -21,6 +21,19 @@ test('generating a font plans three siblings and its Workbench resource name', (
     source: 'C:/Mods/Example/Example/Fonts/Inter-Regular.ttf', size: 32,
     characters: undefined, replace: [],
   });
+});
+
+test('a resource name starts with the name the mod is linked as, not its folder', () => {
+  // The mod in folder `client` names itself ModAClient, so the engine knows it as P:\ModAClient.
+  const plan = fontCommandPlanOf({
+    platform: 'win32', scheme: 'file',
+    roots: [{ root: 'C:/Mods/ModA/client', prefixRoot: 'C:/Mods/ModA/client', name: 'ModAClient' }],
+    kind: 'generate', file: 'C:/Mods/ModA/client/GUI/Fonts/Sans.ttf',
+    name: 'SDF_Sans32', size: 32, existing: [], metadata: { kind: 'missing' },
+  });
+  assert.equal(plan.kind, 'ready');
+  if (plan.kind !== 'ready') return;
+  assert.equal(plan.resourceName, 'ModAClient/GUI/Fonts/SDF_Sans32.fnt');
 });
 
 test('regeneration targets the selected recipe and refuses a missing one', () => {

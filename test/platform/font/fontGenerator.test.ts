@@ -10,7 +10,7 @@ const PROTOCOL = JSON.stringify({
 });
 
 const INPUT: FontCommandInput = {
-  platform: 'win32', scheme: 'file', roots: [{ root: 'C:/Mods/Example', prefixRoot: 'C:/Mods/Example' }], kind: 'generate',
+  platform: 'win32', scheme: 'file', roots: [{ root: 'C:/Mods/Example', prefixRoot: 'C:/Mods/Example', name: 'Example' }], kind: 'generate',
   file: 'C:/Mods/Example/Sans.ttf', name: 'SDF_Sans24', size: 24, characters: 'C:/Mods/Example/set.txt',
   existing: [], metadata: { kind: 'missing' },
 };
