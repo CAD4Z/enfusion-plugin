@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TextureScheduler } from '../../../src/platform/texture/textureScheduler';
 
-test('all texture work shares one slot and heavy work runs before queued preview', async () => {
+test('all texture work shares one slot and heavy work runs before a queued preview', async () => {
   const scheduler = new TextureScheduler();
   const order: string[] = [];
   let releaseInspect!: () => void;
@@ -16,10 +16,6 @@ test('all texture work shares one slot and heavy work runs before queued preview
     order.push('preview');
     return Promise.resolve('preview');
   });
-  const previewOutcome = preview.then(
-    (value) => value,
-    () => 'cancelled',
-  );
   const convert = scheduler.run('convert', () => {
     order.push('convert');
     return Promise.resolve('convert');
@@ -27,33 +23,60 @@ test('all texture work shares one slot and heavy work runs before queued preview
 
   await Promise.resolve();
   releaseInspect();
-  assert.deepEqual(await Promise.all([inspect, previewOutcome, convert]), ['inspect', 'cancelled', 'convert']);
-  assert.deepEqual(order, ['inspect:start', 'inspect:end', 'convert']);
+  assert.deepEqual(await Promise.all([inspect, preview, convert]), ['inspect', 'preview', 'convert']);
+  assert.deepEqual(order, ['inspect:start', 'inspect:end', 'convert', 'preview']);
 });
 
-test('a heavy request cooperatively cancels an active preview before it starts', async () => {
+test('a preview stopped for conversion work runs again afterwards instead of failing', async () => {
   const scheduler = new TextureScheduler();
-  let previewAborted = false;
-  const preview = scheduler.run('preview', (signal) => new Promise<string>((_resolve, reject) => {
-    signal.addEventListener('abort', () => {
-      previewAborted = true;
-      reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
-    });
-  }));
-  let queuedRan = false;
+  const order: string[] = [];
+  let attempts = 0;
+  const preview = scheduler.run('preview', (signal) => {
+    attempts += 1;
+    order.push(`preview:${attempts}`);
+    return attempts > 1
+      ? Promise.resolve('pixels')
+      : new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
+          });
+        });
+  });
   const queued = scheduler.run('preview', () => {
-    queuedRan = true;
+    order.push('queued');
     return Promise.resolve('queued');
   });
   await Promise.resolve();
 
-  const convert = scheduler.run('batch', () => Promise.resolve('batch'));
+  const convert = scheduler.run('batch', () => {
+    order.push('batch');
+    return Promise.resolve('batch');
+  });
 
-  await assert.rejects(preview);
-  await assert.rejects(queued);
-  assert.equal(previewAborted, true);
-  assert.equal(queuedRan, false);
-  assert.equal(await convert, 'batch');
+  assert.deepEqual(await Promise.all([preview, queued, convert]), ['pixels', 'queued', 'batch']);
+  assert.deepEqual(order, ['preview:1', 'batch', 'preview:2', 'queued']);
+});
+
+test('a stopped preview whose editor has since let go of it is not run again', async () => {
+  const scheduler = new TextureScheduler();
+  const controller = new AbortController();
+  let attempts = 0;
+  const preview = scheduler.run('preview', (signal) => {
+    attempts += 1;
+    return new Promise<string>((_resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        controller.abort(new Error('closed'));
+        reject(new Error('stopped'));
+      });
+    });
+  }, controller.signal);
+  await Promise.resolve();
+
+  const convert = scheduler.run('convert', () => Promise.resolve('convert'));
+
+  await assert.rejects(preview, /stopped/);
+  assert.equal(await convert, 'convert');
+  assert.equal(attempts, 1);
 });
 
 test('aborting queued preview removes it without consuming the slot', async () => {

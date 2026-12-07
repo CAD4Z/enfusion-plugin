@@ -3,14 +3,23 @@ export type TextureWorkKind = 'inspect' | 'preview' | 'convert' | 'batch';
 interface Scheduled<T> {
   readonly kind: TextureWorkKind;
   readonly operation: (signal: AbortSignal) => Promise<T>;
-  readonly controller: AbortController;
+  /** Replaced when a preempted preview goes back into the queue to run afresh. */
+  controller: AbortController;
   readonly external?: AbortSignal;
   readonly resolve: (value: T) => void;
   readonly reject: (reason: Error) => void;
   removeAbort?: () => void;
+  /** Stopped to let conversion work through, rather than by whoever asked for it. */
+  preempted?: boolean;
 }
 
-/** One extension-host queue owns every request made to the native texture converter. */
+/**
+ * One extension-host queue owns every request made to the native texture converter.
+ *
+ * Conversion work goes first. A preview already running is stopped for it and queued again, so
+ * an editor that asked for one still gets its pixels once the conversion is done, rather than an
+ * error it has no way to recover from.
+ */
 export class TextureScheduler {
   private readonly queued: Scheduled<unknown>[] = [];
   private active?: Scheduled<unknown>;
@@ -47,26 +56,20 @@ export class TextureScheduler {
         task.removeAbort = () => signal.removeEventListener('abort', aborted);
       }
 
-      if (isHeavy(kind)) this.cancelQueuedPreviews();
-      this.queued.push(task as Scheduled<unknown>);
-      this.queued.sort((left, right) => priorityOf(right.kind) - priorityOf(left.kind));
+      this.enqueue(task as Scheduled<unknown>);
       if (isHeavy(kind) && this.active?.kind === 'preview') {
+        this.active.preempted = true;
         this.active.controller.abort(new Error('Preview superseded by conversion work.'));
       }
       this.pump();
     });
   }
 
-  private cancelQueuedPreviews(): void {
-    for (let at = this.queued.length - 1; at >= 0; at -= 1) {
-      const task = this.queued[at];
-      if (task?.kind !== 'preview') continue;
-      this.queued.splice(at, 1);
-      const reason = new Error('Preview superseded by conversion work.');
-      task.controller.abort(reason);
-      task.removeAbort?.();
-      task.reject(reason);
-    }
+  /** Into the queue by priority; a preempted preview keeps its place ahead of later ones. */
+  private enqueue(task: Scheduled<unknown>, first = false): void {
+    if (first) this.queued.unshift(task);
+    else this.queued.push(task);
+    this.queued.sort((left, right) => priorityOf(right.kind) - priorityOf(left.kind));
   }
 
   private pump(): void {
@@ -86,8 +89,15 @@ export class TextureScheduler {
   }
 
   private finished(task: Scheduled<unknown>, succeeded: boolean, value: unknown): void {
-    task.removeAbort?.();
     if (this.active === task) this.active = undefined;
+    if (!succeeded && task.preempted === true && task.external?.aborted !== true) {
+      task.preempted = false;
+      task.controller = new AbortController();
+      this.enqueue(task, true);
+      this.pump();
+      return;
+    }
+    task.removeAbort?.();
     if (succeeded) task.resolve(value);
     else task.reject(errorOf(value));
     this.pump();
