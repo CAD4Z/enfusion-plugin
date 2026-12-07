@@ -323,7 +323,7 @@ async function operationOf(
 ): Promise<TextureAuthoringEvent> {
   switch (effect.kind) {
     case 'load':
-      return { kind: 'loaded', plan: await loadTextureConversion(source, converter) };
+      return { kind: 'loaded', plan: await loadTextureConversion(source, converter, signal) };
     case 'render-draft':
       return {
         kind: 'draft-rendered',

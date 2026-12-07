@@ -51,6 +51,8 @@ export class TextureBatchEditor {
     let disposed = false;
     let preview: AbortController | undefined;
     let batch: AbortController | undefined;
+    // Reading the selection inspects every item's metadata; a closed editor stops it.
+    const lifetime = new AbortController();
     // What the panel has been given to draw; `undefined` until the first state goes out.
     let shown: TextureRendering | null | undefined;
 
@@ -77,7 +79,7 @@ export class TextureBatchEditor {
       if (disposed) return;
       switch (effect.kind) {
         case 'load':
-          void loadTextureBatch(primary, selected, this.converter).then(
+          void loadTextureBatch(primary, selected, this.converter, lifetime.signal).then(
             (plan) => apply({ kind: 'loaded', plan }),
             (error: unknown) => apply({ kind: 'load-failed', reason: reasonOf(error) }),
           );
@@ -123,7 +125,7 @@ export class TextureBatchEditor {
           return;
         }
         case 'refresh-retry':
-          void loadTextureBatch(primary, selected, this.converter).then(
+          void loadTextureBatch(primary, selected, this.converter, lifetime.signal).then(
             (plan) => apply({ kind: 'retry-refreshed', plan }),
             (error: unknown) => apply({ kind: 'retry-refresh-failed', reason: reasonOf(error) }),
           );
@@ -218,6 +220,7 @@ export class TextureBatchEditor {
     panel.onDidDispose(() => {
       disposed = true;
       attached.dispose();
+      lifetime.abort();
       preview?.abort();
       batch?.abort();
     });

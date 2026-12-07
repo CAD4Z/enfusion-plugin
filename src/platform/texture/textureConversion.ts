@@ -35,9 +35,24 @@ export type ReconvertSource =
   | { readonly kind: 'available'; readonly source: string }
   | { readonly kind: 'refused'; readonly reason: string };
 
+/**
+ * Captures one source image's facts as a plan. The GUIDs already taken are read only when the plan
+ * could register a new identity: reading them inspects every `.edds.meta` under every root, one
+ * converter process each, and an existing owner or a detached conversion never uses them.
+ */
 export async function loadTextureConversion(
   source: vscode.Uri,
   converter: EddsConverter,
+  signal?: AbortSignal,
+): Promise<TextureConversionPlan> {
+  return planTextureConversion(source, converter, signal, true);
+}
+
+async function planTextureConversion(
+  source: vscode.Uri,
+  converter: EddsConverter,
+  signal: AbortSignal | undefined,
+  allocate: boolean,
 ): Promise<TextureConversionPlan> {
   const found = await findMods();
   const roots = rootsOf(found);
@@ -54,8 +69,12 @@ export async function loadTextureConversion(
     outputRevision,
     metadataRevision,
     converter,
+    signal,
   );
-  const occupiedGuids = await occupiedGuidsOf(roots, converter);
+  const occupiedGuids = allocate && needsNewGuid(source.fsPath, metadata, roots)
+    ? await occupiedGuidsOf(roots, converter, signal)
+    : [];
+  signal?.throwIfAborted();
   const newGuid = textureGuidOf(() => randomBytes(8), occupiedGuids);
 
   return textureConversionPlanOf({
@@ -74,6 +93,7 @@ export async function loadTextureBatch(
   primary: vscode.Uri,
   selected: readonly vscode.Uri[],
   converter: EddsConverter,
+  signal?: AbortSignal,
 ): Promise<TextureBatchPlan> {
   const roots = rootsOf(await findMods());
   if (primary.scheme !== 'file' || textureScopeOf(primary.fsPath, roots) === undefined) {
@@ -86,10 +106,35 @@ export async function loadTextureBatch(
   const captured = [primary, ...selected].filter(
     (uri, at, all) => all.findIndex((candidate) => sameUri(candidate, uri)) === at,
   );
-  const occupiedGuids = await occupiedGuidsOf(roots, converter);
+  const facts = await batchFactsOf(captured, converter, signal);
+  // Only an item that would register a new identity needs to know which GUIDs are taken.
+  const occupiedGuids = facts.some((item) => item.kind === 'file' && needsNewGuid(item.source, item.metadata, roots))
+    ? await occupiedGuidsOf(roots, converter, signal)
+    : [];
+  signal?.throwIfAborted();
   const allocated = [...occupiedGuids];
-  const items: TextureBatchItemInput[] = [];
+  const items = facts.map((item): TextureBatchItemInput => {
+    const newGuid = textureGuidOf(() => randomBytes(8), allocated);
+    allocated.push(newGuid);
+    return { ...item, newGuid };
+  });
+  return textureBatchPlanOf({ primary: primary.fsPath, roots, items, occupiedGuids });
+}
+
+/** Whether a plan for this source would create a registered identity rather than keep or skip one. */
+function needsNewGuid(source: string, metadata: ExistingTextureMetadata, roots: readonly EnfusionRoot[]): boolean {
+  return metadata.kind === 'missing' && isTextureSourcePath(source) && textureScopeOf(source, roots) === 'registered';
+}
+
+/** What the filesystem and the metadata say about each captured item, before any GUID is chosen. */
+async function batchFactsOf(
+  captured: readonly vscode.Uri[],
+  converter: EddsConverter,
+  signal: AbortSignal | undefined,
+): Promise<Omit<TextureBatchItemInput, 'newGuid'>[]> {
+  const items: Omit<TextureBatchItemInput, 'newGuid'>[] = [];
   for (const uri of captured) {
+    signal?.throwIfAborted();
     const source = uri.scheme === 'file' ? uri.fsPath : uri.toString();
     let stat: vscode.FileStat | undefined;
     try {
@@ -98,35 +143,16 @@ export async function loadTextureBatch(
       stat = undefined;
     }
     if (stat === undefined) {
-      items.push({
-        source,
-        kind: 'missing',
-        sourceRevision: undefined,
-        metadata: { kind: 'missing' },
-        newGuid: textureGuidOf(() => randomBytes(8), allocated),
-      });
+      items.push({ source, kind: 'missing', sourceRevision: undefined, metadata: { kind: 'missing' } });
       continue;
     }
     if (stat.type !== vscode.FileType.File) {
-      items.push({
-        source,
-        kind: 'folder',
-        sourceRevision: undefined,
-        metadata: { kind: 'missing' },
-        newGuid: textureGuidOf(() => randomBytes(8), allocated),
-      });
+      items.push({ source, kind: 'folder', sourceRevision: undefined, metadata: { kind: 'missing' } });
       continue;
     }
-    const newGuid = textureGuidOf(() => randomBytes(8), allocated);
-    allocated.push(newGuid);
+    const sourceRevision = { size: stat.size, modified: stat.mtime };
     if (uri.scheme !== 'file' || !isTextureSourcePath(source)) {
-      items.push({
-        source,
-        kind: 'file',
-        sourceRevision: { size: stat.size, modified: stat.mtime },
-        metadata: { kind: 'missing' },
-        newGuid,
-      });
+      items.push({ source, kind: 'file', sourceRevision, metadata: { kind: 'missing' } });
       continue;
     }
     const output = siblingOutput(uri);
@@ -138,23 +164,26 @@ export async function loadTextureBatch(
     items.push({
       source,
       kind: 'file',
-      sourceRevision: { size: stat.size, modified: stat.mtime },
+      sourceRevision,
       outputRevision,
-      metadata: await metadataOf(output, metadataUri, outputRevision, metadataRevision, converter),
-      newGuid,
+      metadata: await metadataOf(output, metadataUri, outputRevision, metadataRevision, converter, signal),
     });
   }
-  return textureBatchPlanOf({ primary: primary.fsPath, roots, items, occupiedGuids });
+  return items;
 }
 
-/** Resolves only a native-validated metadata relationship; sibling source names are never guessed. */
+/**
+ * Resolves only a native-validated metadata relationship; sibling source names are never guessed.
+ * A reconversion keeps the identity it finds, so the GUIDs already taken are never read for it.
+ */
 export async function reconvertSourceOf(
   output: vscode.Uri,
   converter: EddsConverter,
+  signal?: AbortSignal,
 ): Promise<ReconvertSource> {
   const metadata = vscode.Uri.file(`${output.fsPath}.meta`);
   try {
-    const inspection = await converter.inspect(output.fsPath, undefined, metadata.fsPath);
+    const inspection = await converter.inspect(output.fsPath, signal, metadata.fsPath);
     if (inspection.metadata === undefined) {
       return { kind: 'refused', reason: 'Native inspection returned no texture metadata.' };
     }
@@ -168,7 +197,7 @@ export async function reconvertSourceOf(
         reason: `The validated metadata source is missing or is not a supported ${TEXTURE_SOURCE_EXTENSIONS_EITHER} image.`,
       };
     }
-    const plan = await loadTextureConversion(vscode.Uri.file(sourcePath), converter);
+    const plan = await planTextureConversion(vscode.Uri.file(sourcePath), converter, signal, false);
     if (
       plan.kind !== 'ready' ||
       plan.action !== 'reconvert' ||
@@ -328,6 +357,7 @@ async function metadataOf(
   outputRevision: ArtifactRevision | undefined,
   metadataRevision: ArtifactRevision | undefined,
   converter: EddsConverter,
+  signal?: AbortSignal,
 ): Promise<ExistingTextureMetadata> {
   if (metadataRevision === undefined) {
     return { kind: 'missing' };
@@ -341,7 +371,7 @@ async function metadataOf(
   }
 
   try {
-    const inspection = await converter.inspect(output.fsPath, undefined, metadata.fsPath);
+    const inspection = await converter.inspect(output.fsPath, signal, metadata.fsPath);
     return inspection.metadata === undefined
       ? { kind: 'invalid', revision: metadataRevision, reason: 'Native inspection returned no metadata.' }
       : { kind: 'valid', revision: metadataRevision, value: inspection.metadata };
@@ -350,7 +380,7 @@ async function metadataOf(
       try {
         const identity = (await converter.inspect(
           output.fsPath,
-          undefined,
+          signal,
           metadata.fsPath,
           true,
         )).unsupportedMetadata;
@@ -374,9 +404,11 @@ async function metadataOf(
   }
 }
 
+/** Every GUID registered under the roots; an abort stops the inspections it has not started. */
 async function occupiedGuidsOf(
   roots: readonly EnfusionRoot[],
   converter: EddsConverter,
+  signal: AbortSignal | undefined,
 ): Promise<string[]> {
   const metadata = (
     await Promise.all(
@@ -396,11 +428,11 @@ async function occupiedGuidsOf(
     unique.map(async (uri) => {
       const output = vscode.Uri.file(uri.fsPath.slice(0, -'.meta'.length));
       try {
-        return (await converter.inspect(output.fsPath, undefined, uri.fsPath)).metadata?.guid;
+        return (await converter.inspect(output.fsPath, signal, uri.fsPath)).metadata?.guid;
       } catch (error: unknown) {
         if (error instanceof EddsConverterError && error.category === 'unsupported-format') {
           try {
-            return (await converter.inspect(output.fsPath, undefined, uri.fsPath, true))
+            return (await converter.inspect(output.fsPath, signal, uri.fsPath, true))
               .unsupportedMetadata?.identity.guid;
           } catch {
             return undefined;

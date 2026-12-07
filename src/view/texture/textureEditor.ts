@@ -126,12 +126,20 @@ export class TextureEditor implements vscode.CustomReadonlyEditorProvider<EddsDo
         });
     };
 
-    // Inspection, the selected mip and the reconversion offer, all read afresh from the file.
+    // Inspection, the selected mip and the reconversion offer, all read afresh from the file. The
+    // offer is work like the rest: a restart or a closed editor stops it, and an answer to a
+    // stopped one is not shown.
     const start = (effects: readonly TextureEditorEffect[]): void => {
       for (const effect of effects) {
         run(effect);
       }
-      void reconvertSourceOf(document.uri, this.converter).then((reconvert) => {
+      const offer = new AbortController();
+      work.add(offer);
+      void reconvertSourceOf(document.uri, this.converter, offer.signal).then((reconvert) => {
+        work.delete(offer);
+        if (offer.signal.aborted) {
+          return;
+        }
         apply(
           reconvert.kind === 'available'
             ? { kind: 'reconversion-available', source: reconvert.source }
