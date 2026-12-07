@@ -38,6 +38,7 @@ import { changesOf } from './form';
 import {
   MOD_NAME_PATTERN,
   type ModName,
+  deviceNameProblemOf,
   modNameOf,
   modNameProblemOf,
 } from './modName';
@@ -133,7 +134,7 @@ export function addonNameProblemOf(name: string): string | undefined {
     return 'An addon needs a name: it is the folder it is packed out of, and its pbo.';
   }
 
-  return NAME.test(name) ? modNameProblemOf(name) : named('An addon');
+  return NAME.test(name) ? deviceNameProblemOf(name) : named('An addon');
 }
 
 function named(what: string): string {

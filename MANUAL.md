@@ -236,7 +236,8 @@ why a mod in a folder called `client` that is really `MyModClient` has to write 
 or it links as `P:\client` and builds into `@client`. What the launcher shows a player is
 `mod.cpp`'s business, and the title there can be anything at all. A mod name consists of letters,
 digits and underscores and starts with a letter or underscore; Windows device names such as `CON`
-and `LPT1` are excluded. An invalid value is shown as written and underlined in its manifest, but no
+and `LPT1` are excluded, and so is `temp`, the folder of the work drive the builders keep their
+workings in. An invalid value is shown as written and underlined in its manifest, but no
 work-drive, build or launch path is made from it.
 
 ### The form

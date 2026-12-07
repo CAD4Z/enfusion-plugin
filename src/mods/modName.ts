@@ -29,13 +29,21 @@ export const WINDOWS_RESERVED_NAME_PATTERN =
   '^(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|' +
   '[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(?:\\.|$)';
 
+/**
+ * Also copied into the schema: the folder of the work drive both builders keep their workings in.
+ * A mod linked there would have them written into its sources, and AddonBuilder's `-clear` would
+ * empty a folder of them.
+ */
+export const WORK_DRIVE_RESERVED_NAME_PATTERN = '^[Tt][Ee][Mm][Pp]$';
+
 const MOD_NAME_RE = new RegExp(MOD_NAME_PATTERN);
 const WINDOWS_RESERVED_NAME_RE = new RegExp(WINDOWS_RESERVED_NAME_PATTERN);
+const WORK_DRIVE_RESERVED_NAME_RE = new RegExp(WORK_DRIVE_RESERVED_NAME_PATTERN);
 const INVALID_LOADED_MOD_CHARACTERS = '<>:"/\\|?*;';
 
 /** The owned mod name when it is usable everywhere that name goes. */
 export function modNameOf(raw: string): ModName | undefined {
-  return MOD_NAME_RE.test(raw) && !windowsReserved(raw) ? (raw as ModName) : undefined;
+  return modNameProblemOf(raw) === undefined ? (raw as ModName) : undefined;
 }
 
 /** Whether a prepared capability still belongs to the raw name carried beside it. */
@@ -56,6 +64,22 @@ export function modNameProblemOf(raw: string): string | undefined {
     );
   }
 
+  if (WORK_DRIVE_RESERVED_NAME_RE.test(raw)) {
+    return (
+      `${JSON.stringify(raw)} is the folder of the work drive the builders keep their workings ` +
+      'in: a mod linked there would have them written into its sources.'
+    );
+  }
+
+  return deviceNameProblemOf(raw);
+}
+
+/**
+ * Why a name that is a class and a folder below a mod cannot be one: a Windows device name stays a
+ * device whatever folder it is asked for in. Which is all an addon's name is refused for beyond its
+ * grammar — an addon goes below its mod on the work drive, never at the root of it.
+ */
+export function deviceNameProblemOf(raw: string): string | undefined {
   return windowsReserved(raw)
     ? `${JSON.stringify(raw)} is a reserved Windows device name, not a folder name.`
     : undefined;

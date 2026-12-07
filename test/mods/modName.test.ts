@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { addonNameProblemOf } from '../../src/mods/init';
 import {
   isModNameOf,
   loadedModNameOf,
@@ -32,6 +33,21 @@ test('a mod name is the class-safe folder segment every owned-mod operation shar
     assert.equal(modNameOf(name), undefined, name);
     assert.notEqual(modNameProblemOf(name), undefined, name);
   }
+});
+
+/**
+ * Both builders keep their workings in `temp` on the work drive. A mod linked there would have them
+ * written into its sources — the addon copied into itself, and a folder of it emptied by `-clear`.
+ */
+test('a mod is not named after the folder the builders work in, though an addon or a loaded mod may be', () => {
+  for (const name of ['temp', 'Temp', 'TEMP']) {
+    assert.equal(modNameOf(name), undefined);
+    assert.match(modNameProblemOf(name) ?? '', /builders keep their workings/);
+  }
+
+  assert.equal(modNameOf('Temperature'), 'Temperature');
+  assert.equal(addonNameProblemOf('temp'), undefined);
+  assert.equal(loadedModNameProblemOf('@temp'), undefined);
 });
 
 test('a checked mod name is the only value source and built paths accept', () => {
