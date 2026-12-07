@@ -24,6 +24,14 @@ export function nameOf(path: string): string {
 }
 
 /**
+ * Whether the path is a file of that name, told the way Windows and VS Code's file patterns tell it:
+ * without regard for case. A `Mod.enf` is the manifest of a mod to both, and so to everything here.
+ */
+export function isNamed(path: string, file: string): boolean {
+  return nameOf(path).toLowerCase() === file.toLowerCase();
+}
+
+/**
  * A file name as a glob that matches it. A file watcher reads its pattern as a glob, and a name
  * with `[`, `{`, `*` or `?` in it would match anything but itself; each of those becomes the
  * one-character wildcard, which still matches the name.

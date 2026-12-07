@@ -20,7 +20,7 @@ import { sameName } from '../mods/config';
 import type { Surroundings } from '../mods/init';
 import type { LaunchMod, TargetSource } from '../mods/launch/launch';
 import { CONFIG_FILE, MANIFEST_FILE, type Mod, modsFromScan, pboNameOf } from '../mods/model';
-import { folderOf, nameOf, windowsFolder } from '../mods/paths';
+import { folderOf, isNamed, nameOf, windowsFolder } from '../mods/paths';
 import { projectOf, workspaceProjectOf } from '../mods/workbench';
 import type { Prefix } from '../mods/workDrive';
 
@@ -46,8 +46,10 @@ export interface Discovery {
 }
 
 /**
- * Every mod of the open folders. Honours the user's `files.exclude` and `search.exclude`, and the
- * folders a `workspace.enf` says it ignores.
+ * Every mod of the open folders. The search passes over the build and dependency folders no mod
+ * lives in, and the folders a `workspace.enf` says it ignores. The editor's own `files.exclude` and
+ * `search.exclude` are not consulted: what a project means its tools to pass over is written in
+ * `ignore`, where a build or a launch reads it the same on every machine.
  *
  * The workspace files are read first, because what they ignore decides what else there is to read:
  * that is the domain's call, `unignored`, made before anything else is read, so that no list,
@@ -67,7 +69,7 @@ export async function findMods(): Promise<Discovery> {
   const enf = [...workspaceFiles.filter((file) => kept.has(file.path)), ...manifestFiles];
 
   const manifests = enf
-    .filter((file) => nameOf(file.path) === MANIFEST_FILE)
+    .filter((file) => isNamed(file.path, MANIFEST_FILE))
     .map((file) => file.path);
 
   // The manifests are read before the mods are worked out, because the name in one is what the mod
@@ -366,7 +368,7 @@ export function watchMods(onChange: () => void): vscode.Disposable {
 
 /** A `Uri` carries no basename of its own, so the name is read off the end of the path. */
 function named(...files: readonly string[]): (uri: vscode.Uri) => boolean {
-  return (uri) => files.some((file) => nameOf(uri.path) === file);
+  return (uri) => files.some((file) => isNamed(uri.path, file));
 }
 
 async function sources(uris: readonly vscode.Uri[]): Promise<ManifestSource[]> {

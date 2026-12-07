@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { type FormEdit, type ManifestKind, changesOf, formOf } from '../mods/form';
 import { MANIFEST_FILE } from '../mods/model';
-import { folderOf, nameOf } from '../mods/paths';
+import { folderOf, isNamed, nameOf } from '../mods/paths';
 import { launchOwnerOf } from '../platform/workspace';
 import type { FormRequest, ManifestMessage } from '../webview/form/formProtocol';
 
@@ -143,7 +143,7 @@ export class EnfEditor implements vscode.CustomTextEditorProvider {
  * the editor's file patterns without regard for case, and so does Windows: `Mod.enf` is a mod.
  */
 function kindOf(document: vscode.TextDocument): ManifestKind {
-  return nameOf(document.uri.path).toLowerCase() === MANIFEST_FILE ? 'mod' : 'workspace';
+  return isNamed(document.uri.path, MANIFEST_FILE) ? 'mod' : 'workspace';
 }
 
 function messageOf(

@@ -115,7 +115,8 @@ class InitCommands {
     }
 
     // One folder holds one mod: `mod.enf` in it is what says whose folder it is. Asked of the disk
-    // rather than of the search alone, which does not see what the editor's excludes hide.
+    // rather than of the search, which leaves out what a `workspace.enf` ignores and the build and
+    // dependency folders it never looks in.
     if (await holds(folder, MANIFEST_FILE)) {
       await vscode.window.showWarningMessage(
         `There is a mod here already: ${vscode.workspace.asRelativePath(folder, true)} has a ` +

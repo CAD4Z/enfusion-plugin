@@ -24,7 +24,7 @@
 
 import { type Node, type ParseError, parseTree, printParseErrorCode } from 'jsonc-parser';
 import { loadedModNameProblemOf, modNameProblemOf } from './modName';
-import { folderOf, isWithin, nameOf, samePath } from './paths';
+import { folderOf, isNamed, isWithin, samePath } from './paths';
 
 /** The file a monorepo puts above its mods; a single mod does without one. */
 export const WORKSPACE_FILE = 'workspace.enf';
@@ -195,7 +195,7 @@ export function configurationsOf(
 ): Configurations {
   const workspaces = new Map(
     files
-      .filter((file) => nameOf(file.path) === WORKSPACE_FILE)
+      .filter((file) => isNamed(file.path, WORKSPACE_FILE))
       .map((file) => [file.path, readWorkspace(file.source)] as const),
   );
   const sources = new Map(files.map((file) => [file.path, file.source] as const));

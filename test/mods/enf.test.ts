@@ -510,3 +510,16 @@ test('a workspace file that is wrong is reported against itself, not against the
     },
   ]);
 });
+
+test('a workspace file is one whatever the case of its name, as it is to Windows', () => {
+  const configurations = configurationsOf([{ root: '/w/ModA', manifest: '/w/ModA/Mod.enf' }], [
+    { path: '/w/Workspace.ENF', source: '{ "launch": { "targets": [{ "name": "Livonia" }] } }' },
+    { path: '/w/ModA/Mod.enf', source: '{ "launch": { "targets": [{ "name": "Sakhal" }] } }' },
+  ]);
+
+  assert.equal(configurations.mods.get('/w/ModA/Mod.enf')?.workspace, '/w/Workspace.ENF');
+  assert.deepEqual(
+    configurations.mods.get('/w/ModA/Mod.enf')?.configuration.launch.targets.map((t) => t.name),
+    ['Livonia'],
+  );
+});
