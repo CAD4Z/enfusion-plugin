@@ -127,6 +127,8 @@ export interface FontGenerationOutcome {
   readonly glyphCount: number;
   readonly missing: readonly number[];
   readonly thin: readonly number[];
+  /** What the font was made without, and why, in the generator's own words. */
+  readonly warnings?: readonly { readonly message: string }[];
   readonly notice?: string | undefined;
 }
 
@@ -141,13 +143,15 @@ export function fontGenerationSummaryOf(file: string, outcome: FontGenerationOut
   const named = (code: number) => `${String.fromCodePoint(code)} (U+${code.toString(16).toUpperCase().padStart(4, '0')})`;
   const shown = outcome.thin.slice(0, thinShown).map(named);
   const more = outcome.thin.length - shown.length;
+  const warnings = outcome.warnings ?? [];
   const message = `${file}: ${outcome.glyphCount} glyphs generated.` +
     (outcome.notice === undefined ? '' : ` ${outcome.notice}`) +
+    warnings.map((warning) => ` ${warning.message}`).join('') +
     (outcome.missing.length === 0 ? '' : ` Skipped characters: ${outcome.missing.map(named).join(', ')}.`) +
     (outcome.thin.length === 0 ? '' : ` ${outcome.thin.length} glyphs have strokes thinner than an atlas pixel and break up ` +
       `when drawn larger than the atlas size: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}. ` +
       'A heavier weight or a larger size keeps them whole.');
-  return { message, warning: outcome.missing.length > 0 || outcome.thin.length > 0 };
+  return { message, warning: outcome.missing.length > 0 || outcome.thin.length > 0 || warnings.length > 0 };
 }
 
 /** Also used before inspection or prompting, so an Explorer menu is never the authority. */

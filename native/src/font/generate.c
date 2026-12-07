@@ -651,11 +651,28 @@ edds_status font_generate(
         entries[at].advance = (int16_t)job->advance;
     }
 
-    /* The kerning between the characters the font holds. */
-    status = font_face_kerning(&face, codes, glyphs, character_count, scale, &pairs, &pair_count, error);
+    /*
+     * The kerning between the characters the font holds. Kerning that cannot be read costs the
+     * font its kerning, not the font: it is made without pairs, and the output says why.
+     */
+    {
+        edds_error kerning_error;
 
-    if (status != EDDS_OK) {
-        goto done;
+        memset(&kerning_error, 0, sizeof kerning_error);
+        status = font_face_kerning(&face, codes, glyphs, character_count, scale, &pairs, &pair_count, &kerning_error);
+
+        if (status == EDDS_INVALID_INPUT || status == EDDS_UNSUPPORTED_FORMAT) {
+            font_fail(&output->kerning_dropped, kerning_error.code, "%s The font was made without kerning.", kerning_error.message);
+            pairs      = NULL;
+            pair_count = 0;
+            status     = EDDS_OK;
+        } else if (status != EDDS_OK) {
+            if (error != NULL) {
+                *error = kerning_error;
+            }
+
+            goto done;
+        }
     }
 
     /* The FNT file: the header, the entries and the kerning pairs. */

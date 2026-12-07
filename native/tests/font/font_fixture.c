@@ -271,7 +271,7 @@ static const uint32_t kern_codes[] = {
 
 /** Whether a variant is the KERN font, with its glyphs, names, metrics and `kern` table. */
 static int kern_variant(font_fixture_variant variant) {
-    return variant == FONT_FIXTURE_KERN || variant == FONT_FIXTURE_KERN_UNDER_GPOS;
+    return variant == FONT_FIXTURE_KERN || variant == FONT_FIXTURE_KERN_UNDER_GPOS || variant == FONT_FIXTURE_KERN_BROKEN;
 }
 
 /** The pairs font_fixture_pairs lists for each variant. */
@@ -1587,8 +1587,11 @@ static void gpos_table_without_kern(buffer *out) {
     release(&lookup_list);
 }
 
-/** Writes a format 0 subtable of `kern`: its coverage, then each pair of glyphs with its value. */
-static void kern_subtable(buffer *out, int coverage, const uint16_t (*pairs)[2], const int *values, size_t count) {
+/**
+ * Writes a format 0 subtable of `kern`: its coverage, then each pair of glyphs with its value, then
+ * `padding` zero bytes its length counts.
+ */
+static void kern_subtable(buffer *out, int coverage, const uint16_t (*pairs)[2], const int *values, size_t count, size_t padding) {
     unsigned search = 1, selector = 0;
 
     /* The largest power of two not above the pair count, and its exponent. */
@@ -1599,7 +1602,7 @@ static void kern_subtable(buffer *out, int coverage, const uint16_t (*pairs)[2],
 
     /* A zero, the length, the coverage, the pair count and three values from that power of two. */
     put16(out, 0);
-    put16(out, (int)(14u + 6u * count));
+    put16(out, (int)(14u + 6u * count + padding));
     put16(out, coverage);
     put16(out, (int)count);
     put16(out, (int)(search * 6u));
@@ -1611,10 +1614,18 @@ static void kern_subtable(buffer *out, int coverage, const uint16_t (*pairs)[2],
         put16(out, pairs[at][1]);
         put16(out, values[at]);
     }
+
+    for (size_t at = 0; at < padding; ++at) {
+        put8(out, 0);
+    }
 }
 
-/** Writes the `kern` table: a subtable of kerning pairs, then a subtable of minimum values. */
-static void kern_table(buffer *out) {
+/**
+ * Writes the `kern` table: a subtable of kerning pairs, padded to 4 bytes, then a subtable of
+ * minimum values. A reader that steps by the pair count instead of the length misses the second
+ * subtable. In the broken table the second subtable claims more pairs than the table holds.
+ */
+static void kern_table(buffer *out, int broken) {
     /* The kerning: A V, V A and T o. */
     static const uint16_t pairs[3][2] = {
         { GID_A, GID_V }, { GID_V, GID_A }, { GID_T, GID_O_SMALL }
@@ -1625,13 +1636,21 @@ static void kern_table(buffer *out) {
     static const uint16_t minimum_pairs[1][2] = { { GID_A, GID_A } };
     static const int      minimum_values[1]   = { -400 };
 
+    /* Where the second subtable starts: after the header and the 14 + 18 + 2 bytes of the first. */
+    const size_t second = 4u + 14u + 6u * 3u + 2u;
+
     /* A zero and the subtable count. */
     put16(out, 0);
     put16(out, 2);
-    kern_subtable(out, 0x0001, pairs, values, 3);
+    kern_subtable(out, 0x0001, pairs, values, 3, 2);
 
     /* A minimum-value subtable is not kerning; a reader that adds it shortens A A. */
-    kern_subtable(out, 0x0003, minimum_pairs, minimum_values, 1);
+    kern_subtable(out, 0x0003, minimum_pairs, minimum_values, 1, 0);
+
+    /* Its pair count, after its version, its length and its coverage. */
+    if (broken) {
+        patch16(out, second + 6u, 1000);
+    }
 }
 
 /** The sum of the data as big-endian 32-bit words, the last one padded with zeros. */
@@ -1862,7 +1881,7 @@ static test_bytes truetype(font_fixture_variant variant) {
 
     if (kern_variant(variant)) {
         table = new_table(&font, "kern");
-        kern_table(table);
+        kern_table(table, variant == FONT_FIXTURE_KERN_BROKEN);
     }
 
     /* The `fvar` table of the variable font: its axis wght, with the values 100, 400 and 900. */
@@ -1927,6 +1946,7 @@ size_t font_fixture_codes(font_fixture_variant variant, const uint32_t **codes) 
 
         case FONT_FIXTURE_KERN:
         case FONT_FIXTURE_KERN_UNDER_GPOS:
+        case FONT_FIXTURE_KERN_BROKEN:
             *codes = kern_codes;
             return sizeof kern_codes / sizeof kern_codes[0];
 

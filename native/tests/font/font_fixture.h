@@ -29,7 +29,12 @@ typedef enum font_fixture_variant {
      * The KERN font with a GPOS beside its `kern` table that has no `kern` feature, as a font that
      * positions only marks has: its kerning is still the `kern` table.
      */
-    FONT_FIXTURE_KERN_UNDER_GPOS
+    FONT_FIXTURE_KERN_UNDER_GPOS,
+    /**
+     * The KERN font whose `kern` table is malformed: its second subtable claims more pairs than the
+     * table holds. A correct reader takes no pairs from it, and still makes the font.
+     */
+    FONT_FIXTURE_KERN_BROKEN
 } font_fixture_variant;
 
 /** The em of every fixture font, in font units. */

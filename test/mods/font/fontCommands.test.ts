@@ -123,3 +123,11 @@ test('a generation summary warns about skipped characters and names the first th
   assert.match(fontGenerationSummaryOf('SDF_Thin32.fnt', { glyphCount: 287, missing: [], thin: [0x48, 0x4e, 0x54] }).message,
     /: H \(U\+0048\), N \(U\+004E\), T \(U\+0054\)\. A heavier/);
 });
+
+test('a font made without its kerning says why, and warns', () => {
+  const warnings = [{ message: 'The font\'s kerning is malformed. The font was made without kerning.' }];
+  assert.deepEqual(fontGenerationSummaryOf('SDF_Sans32.fnt', { glyphCount: 287, missing: [], thin: [], warnings }), {
+    message: 'SDF_Sans32.fnt: 287 glyphs generated. The font\'s kerning is malformed. The font was made without kerning.',
+    warning: true,
+  });
+});

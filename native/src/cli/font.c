@@ -1249,7 +1249,19 @@ static int generate_command(const font_options *options) {
     write_codes("missing", font.missing, font.missing_count);
     write_codes("drawn", font.drawn, font.drawn_count);
     write_codes("thin", font.thin, font.thin_count);
-    fputs(",\"source\":{\"family\":", stdout);
+
+    /* What the font was made without and why: only its kerning, when that could not be read. */
+    fputs(",\"warnings\":[", stdout);
+
+    if (font.kerning_dropped.code[0] != '\0') {
+        fputs("{\"code\":", stdout);
+        json_string(font.kerning_dropped.code);
+        fputs(",\"message\":", stdout);
+        json_string(font.kerning_dropped.message);
+        putchar('}');
+    }
+
+    fputs("],\"source\":{\"family\":", stdout);
     json_string(font.source.family);
     fputs(",\"style\":", stdout);
     json_string(font.source.style);

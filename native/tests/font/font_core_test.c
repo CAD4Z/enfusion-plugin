@@ -647,6 +647,29 @@ static int a_gpos_without_kerning_leaves_the_kern_table_in_charge(void) {
     return 1;
 }
 
+/**
+ * Generates the KERN font, whose first `kern` subtable is padded, and the same font with a
+ * malformed `kern` table: the first keeps all its pairs, the second is made with every glyph and no
+ * pairs, and says why.
+ */
+static int kerning_that_cannot_be_read_costs_the_kerning_not_the_font(void) {
+    font_output whole, broken;
+    edds_error  error;
+
+    CHECK(generated(FONT_FIXTURE_KERN, &whole, &error) == EDDS_OK);
+    CHECK(whole.pair_count == 3 && whole.kerning_dropped.code[0] == '\0');
+
+    CHECK(generated(FONT_FIXTURE_KERN_BROKEN, &broken, &error) == EDDS_OK);
+    CHECK(broken.pair_count == 0 && broken.glyph_count == whole.glyph_count);
+    CHECK(strcmp(broken.kerning_dropped.code, "malformed-kerning") == 0);
+    CHECK(strstr(broken.kerning_dropped.message, "without kerning") != NULL);
+
+    font_output_free(&whole);
+    font_output_free(&broken);
+
+    return 1;
+}
+
 /** Runs the tests in order, stopping at the first that fails. Exits 0 when all pass, 1 if not. */
 int main(void) {
     const int passed =
@@ -662,7 +685,8 @@ int main(void) {
         an_fnt_whose_header_metrics_are_not_numbers_is_refused() &&
         strokes_thinner_than_an_atlas_pixel_are_reported() &&
         a_source_says_its_typographic_names_first() &&
-        a_gpos_without_kerning_leaves_the_kern_table_in_charge();
+        a_gpos_without_kerning_leaves_the_kern_table_in_charge() &&
+        kerning_that_cannot_be_read_costs_the_kerning_not_the_font();
 
     return passed ? 0 : 1;
 }

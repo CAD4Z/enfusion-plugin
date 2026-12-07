@@ -294,14 +294,17 @@ to 40 (`font-size-out-of-range`), and more cells than one 4096 atlas holds (`atl
 exit categories are those of `edds`. Every offset and length in the TrueType file is checked
 before it is followed. Hard limits: a font file of 64 MiB (`font-file-limit`); 16384 points, 4096
 contours and 4096 components per glyph, components nested 16 deep (`glyph-size-limit`); 8192
-characters (`character-set-limit`) and a character file of 1 MiB (`character-file-limit`); 2^20
-kerning pairs and 4096 pair subtables in the `kern` feature (`kerning-limit`). A glyph whose box
-does not fit an atlas is `glyph-too-large`.
+characters (`character-set-limit`) and a character file of 1 MiB (`character-file-limit`). A glyph
+whose box does not fit an atlas is `glyph-too-large`. Kerning that cannot be read — malformed
+(`malformed-kerning`), or past 2^20 pairs or 4096 pair subtables in the `kern` feature
+(`kerning-limit`) — costs the font its kerning, not the font: it is made without pairs, with a
+warning that says why.
 
 A made font is reported as `font-generate` with its `guid` (`null` without a recipe),
 `glyphCount`, `rangeCount`, `pairCount`, `cell`, `atlasWidth` and `atlasHeight`, the code points
 the font lacks (`missing`), those the generator drew (`drawn`) and those whose strokes the atlas
-cannot hold (`thin`), and the `source` family and style. `inspect` of an `.fnt`
+cannot hold (`thin`), `warnings` about what it was made without, each a `code` and a `message`, and
+the `source` family and style. `inspect` of an `.fnt`
 (`font-inspect`) reports its header — `name`, `size`, `type`, `cell`, `capHeight` (A),
 `lineHeight` (B), `c` (C), `r`, `bold`, `italic` — with `glyphCount`, `pairCount` and the code
 `ranges`; of a TrueType file (`font-source`), its `family` and `style`, typographic names first,

@@ -71,13 +71,14 @@ string(JSON second_missing GET "${output}" missing 1)
 string(JSON drawn_count LENGTH "${output}" drawn)
 string(JSON drawn GET "${output}" drawn 0)
 string(JSON thin_count ERROR_VARIABLE thin_error LENGTH "${output}" thin)
+string(JSON warning_count ERROR_VARIABLE warnings_error LENGTH "${output}" warnings)
 string(JSON family GET "${output}" source family)
 string(JSON cell GET "${output}" cell)
 # Eighteen mapped characters, the box drawn for U+25A1; x and U+0416 are not in the font.
 if(NOT kind STREQUAL "font-generate" OR NOT guid MATCHES "^[0-9A-F]+$" OR NOT glyphs EQUAL 19 OR
     NOT pairs EQUAL 5 OR NOT missing_count EQUAL 2 OR NOT first_missing EQUAL 120 OR
     NOT second_missing EQUAL 1046 OR NOT drawn_count EQUAL 1 OR NOT drawn EQUAL 9633 OR thin_error OR
-    NOT family STREQUAL "Fixture Sans")
+    warnings_error OR NOT warning_count EQUAL 0 OR NOT family STREQUAL "Fixture Sans")
   message(FATAL_ERROR "unexpected generation result: ${output}")
 endif()
 string(LENGTH "${guid}" guid_length)
@@ -226,6 +227,25 @@ execute_process(
   RESULT_VARIABLE exit ERROR_VARIABLE report)
 if(NOT exit EQUAL 0)
   message(FATAL_ERROR "the kern-table font does not hold up:\n${report}")
+endif()
+
+# Kerning that cannot be read costs the font its kerning, not the font, and the output says so.
+execute_process(
+  COMMAND "${CLI}" font generate --machine --protocol 1 --input "${work}/fixture-kern-broken.ttf"
+    --output "${work}/out/SDF_FixtureBroken32.fnt" --resource-name Fixture/SDF_FixtureBroken32.fnt
+    --characters "${work}/fixture.charset.txt"
+  RESULT_VARIABLE exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT exit EQUAL 0)
+  message(FATAL_ERROR "a font with broken kerning was not made: ${output}${error}")
+endif()
+string(JSON broken_pairs GET "${output}" pairCount)
+string(JSON broken_glyphs GET "${output}" glyphCount)
+string(JSON warning_count LENGTH "${output}" warnings)
+string(JSON warning_code GET "${output}" warnings 0 code)
+string(JSON warning_message GET "${output}" warnings 0 message)
+if(NOT broken_pairs EQUAL 0 OR NOT broken_glyphs EQUAL 18 OR NOT warning_count EQUAL 1 OR
+    NOT warning_code STREQUAL "malformed-kerning" OR NOT warning_message MATCHES "without kerning")
+  message(FATAL_ERROR "broken kerning did not become a warning: ${output}")
 endif()
 
 # Fonts the engine cannot draw are refused with their reason, and nothing is written.

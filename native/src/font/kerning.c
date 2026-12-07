@@ -683,14 +683,17 @@ static edds_status read_kern(
             }
 
             /*
-             * A large format 0 subtable overflows its 16-bit length; its pair count is
-             * authoritative.
+             * The pairs must fit. A large format 0 subtable overflows its 16-bit length, and then
+             * its pair count says where it ends; otherwise its length does, padding included.
              */
             pairs = u16(table + at + header);
-            size  = header + 8u + 6u * pairs;
 
-            if (!inside(length, at, size)) {
+            if (!inside(length, at, header + 8u + 6u * pairs)) {
                 return malformed(error, "a kern pair list");
+            }
+
+            if (size < header + 8u + 6u * pairs || !inside(length, at, size)) {
+                size = header + 8u + 6u * pairs;
             }
         }
 

@@ -153,7 +153,7 @@ static int write_crowded_charset(const char *folder) {
 }
 
 /**
- * Writes the five fixture fonts and the two character sets into the folder named on the command
+ * Writes the six fixture fonts and the two character sets into the folder named on the command
  * line, stopping at the first that fails. Exits 0 when all were written, 1 when one was not, 2 on a
  * wrong command line.
  */
@@ -165,6 +165,7 @@ int main(int argc, char **argv) {
 
     return write_font(argv[1], "fixture-gpos.ttf", FONT_FIXTURE_GPOS) &&
             write_font(argv[1], "fixture-kern.ttf", FONT_FIXTURE_KERN) &&
+            write_font(argv[1], "fixture-kern-broken.ttf", FONT_FIXTURE_KERN_BROKEN) &&
             write_font(argv[1], "fixture-cff.otf", FONT_FIXTURE_CFF) &&
             write_font(argv[1], "fixture-variable.ttf", FONT_FIXTURE_VARIABLE) &&
             write_font(argv[1], "fixture-crowded.ttf", FONT_FIXTURE_CROWDED) &&

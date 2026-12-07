@@ -21,6 +21,13 @@ export interface FontGeneration {
   readonly missing: readonly number[];
   /** Characters with strokes thinner than an atlas pixel, which break up when drawn above the atlas size. */
   readonly thin: readonly number[];
+  /** What the font was made without, and why: kerning that could not be read, for one. */
+  readonly warnings: readonly FontWarning[];
+}
+
+export interface FontWarning {
+  readonly code: string;
+  readonly message: string;
 }
 
 export class FontGenerator {
@@ -68,12 +75,12 @@ export class FontGenerator {
       : typeof value.guid === 'string' && /^[\da-f]{16}$/i.test(value.guid);
     if (value.kind !== 'font-generate' || !guid ||
       typeof value.glyphCount !== 'number' || !Number.isInteger(value.glyphCount) || value.glyphCount < 1 ||
-      !isCodeList(value.missing) || !isCodeList(value.thin)) {
+      !isCodeList(value.missing) || !isCodeList(value.thin) || !isWarningList(value.warnings)) {
       throw new Error('The font generator returned an invalid generation result.');
     }
     return {
       guid: typeof value.guid === 'string' ? value.guid : undefined,
-      glyphCount: value.glyphCount, missing: value.missing, thin: value.thin,
+      glyphCount: value.glyphCount, missing: value.missing, thin: value.thin, warnings: value.warnings,
     };
   }
 
@@ -122,6 +129,11 @@ function failureOf(error: unknown): Error {
 function isCodeList(value: unknown): value is number[] {
   return Array.isArray(value) && value.every((code: unknown) =>
     typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 0x10ffff);
+}
+
+function isWarningList(value: unknown): value is FontWarning[] {
+  return Array.isArray(value) && value.every((warning: unknown) =>
+    typeof recordOf(warning).code === 'string' && typeof recordOf(warning).message === 'string');
 }
 
 function recordOf(value: unknown): Record<string, unknown> {

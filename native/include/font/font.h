@@ -174,6 +174,12 @@ typedef struct font_output {
     uint32_t *thin;
     size_t    thin_count;
 
+    /**
+     * Why the font was made without kerning when its kerning could not be read: malformed or past
+     * a kerning limit. The code is empty when the kerning was read, whatever it held.
+     */
+    edds_error kerning_dropped;
+
     /** What the TrueType file says about itself. */
     font_source_info source;
 } font_output;
