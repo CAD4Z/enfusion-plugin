@@ -172,7 +172,9 @@ class BuildCommands {
   /**
    * The line, emptied one build at a time and in the order it was pressed, under one notification
    * for the whole of it. A cancel takes the line with it: a developer stopping a build is not
-   * asking for the next one.
+   * asking for the next one. It takes the line as it stands when it is pressed, though, and not as
+   * it stands once the builder it could not stop has finished: a press after the cancel is a build
+   * asked for after the old one was given up on, and it starts a run of its own when this one ends.
    */
   private async drain(): Promise<void> {
     this.draining = true;
@@ -203,20 +205,27 @@ class BuildCommands {
           cancellable: true,
         },
         async (progress, token) => {
-          this.showing = { report: progress, what: 'Reading the workspace' };
-          this.say();
+          const cancel = token.onCancellationRequested(() => {
+            tally.cancelled = true;
+            tally.dropped = this.waiting.length;
+            this.waiting = [];
+          });
 
-          for (let next = this.next(); next !== undefined; next = this.next()) {
-            this.running = { request: next, at: Date.now() };
-            await this.attempt(next, progress, token, tally);
-            this.running = undefined;
+          try {
+            this.showing = { report: progress, what: 'Reading the workspace' };
+            this.say();
 
-            if (token.isCancellationRequested) {
-              tally.cancelled = true;
-              tally.dropped = this.waiting.length;
-              this.waiting = [];
-              return;
+            for (let next = this.next(); next !== undefined; next = this.next()) {
+              this.running = { request: next, at: Date.now() };
+              await this.attempt(next, progress, token, tally);
+              this.running = undefined;
+
+              if (token.isCancellationRequested) {
+                return;
+              }
             }
+          } finally {
+            cancel.dispose();
           }
         },
       );
@@ -228,6 +237,11 @@ class BuildCommands {
 
     // Once the notification is down, and once for the run however many builds it took.
     this.tell(this.announce(tally));
+
+    // What was pressed after a cancel, which the cancel did not take.
+    if (this.waiting.length > 0) {
+      void this.drain();
+    }
   }
 
   private next(): BuildRequest | undefined {

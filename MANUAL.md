@@ -424,7 +424,9 @@ for itself — and **Build** at the top swallows the addons queued on their own,
 all of them anyway. So the held key that once put five hundred builders on the machine now costs
 exactly none: the collapsing sits at the head of the queue rather than at the process. What is
 already running is never swallowed. Cancelling the notification takes the queue with it: whoever
-stopped a build did not ask for the next one. A launch, unlike a build, stays one at a time with a
+stopped a build did not ask for the next one. It takes the queue as it stands at the cancel, though:
+the builder already running is left to finish, and a press while it does is a build asked for after
+the cancel, which starts a run of its own once that builder is done. A launch, unlike a build, stays one at a time with a
 refusal — whether it came from **Start** or **Run and Debug**: two launches put up two servers on one
 port and lay two sets of junctions into one run folder, and a second copy of the same game is not
 something anybody asked for.
