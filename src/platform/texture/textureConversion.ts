@@ -247,15 +247,15 @@ export async function renderTextureDraft(
   const resultPlan = detachedPlan(plan, resultOutput, plan.profile);
 
   try {
-    const [sourceConversion] = await Promise.all([
+    const [sourceConversion] = await everySettled([
       converter.convert(sourcePlan, signal, 'preview'),
       converter.convert(resultPlan, signal, 'preview'),
-    ]);
+    ] as const);
     const inspection = await converter.inspect(resultOutput, signal);
-    const [source, result] = await Promise.all([
+    const [source, result] = await everySettled([
       converter.preview(sourceOutput, 0, signal),
       converter.preview(resultOutput, mip, signal),
-    ]);
+    ] as const);
     return { inspection, source, result, sourceFacts: {
       width: sourceConversion.width, height: sourceConversion.height,
       hasAlpha: sourceConversion.pixelFormat === 'BGRA8',
@@ -266,6 +266,20 @@ export async function renderTextureDraft(
       () => undefined,
     );
   }
+}
+
+/**
+ * Every value, or the first failure once all of them have settled. `Promise.all` gives up at the
+ * first failure while the other process is still writing into the folder the caller then deletes:
+ * an abort rejects a queued conversion at once and leaves the running one rolling back.
+ */
+async function everySettled<T extends readonly unknown[]>(
+  work: { readonly [K in keyof T]: Promise<T[K]> },
+): Promise<T> {
+  const settled = await Promise.allSettled(work);
+  const failed = settled.find((outcome) => outcome.status === 'rejected');
+  if (failed !== undefined) throw failed.reason;
+  return settled.map((outcome) => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
 /** Rechecks every captured fact, then asks native code to commit and decodes the committed result. */
