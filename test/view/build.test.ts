@@ -300,3 +300,63 @@ test('a cancel still takes the builds that were waiting when it was pressed', as
   assert.equal(harness.builds.length, 1);
   assert.deepEqual(harness.said, ['Build cancelled after ModA. 1 queued build(s) dropped with it.']);
 });
+
+test('an addon a cancel kept from packing leaves its marks in Problems', async () => {
+  const harness = buildHarness(['ModA']);
+  const broken = { file: 'C:/ModA/script.c', line: 3, message: 'Undefined variable' };
+
+  harness.press('ModA');
+  await settle();
+  const first = harness.builds[0];
+  assert.ok(first !== undefined);
+  first.finish(packed(first.plan, 'failed', { ModA: [broken] }));
+  await settle();
+  assert.deepEqual(messagesOf(harness.problems), { 'C:/ModA/script.c': ['Undefined variable'] });
+
+  // Cancelled before the builder started: the pack is skipped and has said nothing new.
+  harness.press('ModA');
+  await settle();
+  const second = harness.builds[1];
+  assert.ok(second !== undefined);
+  harness.cancel();
+  second.finish(packed(second.plan, 'skipped'));
+  await settle();
+
+  assert.deepEqual(messagesOf(harness.problems), { 'C:/ModA/script.c': ['Undefined variable'] });
+});
+
+test('two addons with problems in one file both keep their marks on it', async () => {
+  const harness = buildHarness(['ModA', 'ModB']);
+  const shared = 'C:/Shared/macros.h';
+
+  harness.pressAll();
+  await settle();
+  const first = harness.builds[0];
+  assert.ok(first !== undefined);
+  first.finish(
+    packed(first.plan, 'failed', {
+      ModA: [{ file: shared, line: 1, message: 'ModA cannot read it' }],
+      ModB: [{ file: shared, line: 2, message: 'ModB cannot read it' }],
+    }),
+  );
+  await settle();
+  assert.deepEqual(messagesOf(harness.problems), {
+    [shared]: ['ModA cannot read it', 'ModB cannot read it'],
+  });
+
+  // A rebuild of one of them takes off its own mark and leaves the other's.
+  harness.press('ModA');
+  await settle();
+  const second = harness.builds[1];
+  assert.ok(second !== undefined);
+  second.finish(packed(second.plan, 'done'));
+  await settle();
+
+  assert.deepEqual(messagesOf(harness.problems), { [shared]: ['ModB cannot read it'] });
+});
+
+function messagesOf(problems: ReadonlyMap<string, readonly Diagnostic[]>): Record<string, string[]> {
+  return Object.fromEntries(
+    [...problems].map(([file, diagnostics]) => [file, diagnostics.map((found) => found.message)]),
+  );
+}

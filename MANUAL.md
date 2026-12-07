@@ -511,7 +511,8 @@ the addon under `temp` is emptied first (`-clear`): AddonBuilder packs whatever 
 and pboProject keeps a copy of the whole addon there. Build errors are read out of the packing log
 and reach Problems — on the line of the file of the workspace the builder was talking about, not on
 its twin on `P:`; an addon that failed without a place to point at is marked on its own
-`config.cpp`. Building is one of the two places where a path out of a `mod.enf` reaches a command
+`config.cpp`. The marks are each addon's own: its next pack replaces them, a pack a cancel kept from
+running leaves them, and a file two addons complain about carries what both said. Building is one of the two places where a path out of a `mod.enf` reaches a command
 line (the other is launching), so it wants the folder trusted (Workspace Trust).
 
 ## Launching

@@ -85,8 +85,12 @@ export function registerBuildCommands(log: vscode.LogOutputChannel): vscode.Disp
 type Report = vscode.Progress<{ message?: string; increment?: number }>;
 
 class BuildCommands {
-  /** What was last put in Problems for each addon, so a rebuild replaces its own and no more. */
-  private readonly reported = new Map<string, vscode.Uri[]>();
+  /**
+   * What was last put in Problems for each addon, file by file, so a rebuild replaces its own and
+   * no more. Kept apart rather than read back out of Problems: one file may carry the marks of
+   * several addons — a header two of them include — and Problems holds a file's marks as one list.
+   */
+  private readonly reported = new Map<string, ReadonlyMap<string, Marks>>();
 
   /** The presses standing behind the build that is running, folded as they land. */
   private waiting: readonly BuildRequest[] = [];
@@ -402,6 +406,9 @@ class BuildCommands {
    * An addon that failed with nothing to point at still gets a mark on its `config.cpp`: the
    * Problems list is where a developer looks, and "not built, and here is the log" belongs there
    * rather than only in a message box that is one click from being gone.
+   *
+   * An addon that was not packed at all — a cancel came first — has said nothing new, so what it
+   * said last time stays where it is.
    */
   private report(
     outcomes: readonly StepOutcome[],
@@ -412,7 +419,7 @@ class BuildCommands {
     const bySubject = new Map(jobs.map((job) => [subjectOf(job), job] as const));
 
     for (const outcome of outcomes) {
-      if (outcome.step.kind !== 'pack') {
+      if (outcome.step.kind !== 'pack' || outcome.state === 'skipped') {
         continue;
       }
 
@@ -443,32 +450,42 @@ class BuildCommands {
     }
   }
 
-  /** One addon's marks, in place of the ones it left last time and of nobody else's. */
+  /**
+   * One addon's marks, in place of the ones it left last time. Every file either touches is then
+   * set again from what all the addons have on it, so the marks of the others stay.
+   */
   private replace(
     step: PackStep,
     found: readonly { uri: vscode.Uri; diagnostic: vscode.Diagnostic }[],
   ): void {
-    for (const uri of this.reported.get(step.subject) ?? []) {
-      this.problems.delete(uri);
-    }
-
-    const byFile = new Map<string, vscode.Diagnostic[]>();
-    const uris = new Map<string, vscode.Uri>();
+    const before = this.reported.get(step.subject) ?? new Map<string, Marks>();
+    const now = new Map<string, Marks>();
 
     for (const { uri, diagnostic } of found) {
-      uris.set(uri.toString(), uri);
-      byFile.set(uri.toString(), [...(byFile.get(uri.toString()) ?? []), diagnostic]);
+      const key = uri.toString();
+      now.set(key, { uri, diagnostics: [...(now.get(key)?.diagnostics ?? []), diagnostic] });
     }
 
-    for (const [key, diagnostics] of byFile) {
-      const uri = uris.get(key);
-      if (uri !== undefined) {
+    this.reported.set(step.subject, now);
+
+    for (const [key, { uri }] of [...before, ...now]) {
+      const diagnostics = [...this.reported.values()].flatMap(
+        (marks) => marks.get(key)?.diagnostics ?? [],
+      );
+
+      if (diagnostics.length === 0) {
+        this.problems.delete(uri);
+      } else {
         this.problems.set(uri, diagnostics);
       }
     }
-
-    this.reported.set(step.subject, [...uris.values()]);
   }
+}
+
+/** What one addon has put on one file. */
+interface Marks {
+  readonly uri: vscode.Uri;
+  readonly diagnostics: readonly vscode.Diagnostic[];
 }
 
 /**
