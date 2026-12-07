@@ -341,6 +341,31 @@ if(NOT before_fnt STREQUAL after_fnt OR NOT before_edds STREQUAL after_edds OR N
 endif()
 expect_no_temps("a font without a recipe")
 
+# A font written through a linked folder names its source relative to where the link leads, which
+# is where a `..` climbs from, and so it rebuilds from its recipe. Windows code takes another way
+# to the full path, and a link there needs a privilege, so this is for the other systems.
+if(NOT CMAKE_HOST_WIN32)
+  file(MAKE_DIRECTORY "${work}/out/real/inner")
+  file(CREATE_LINK "${work}/out/real/inner" "${work}/out/linked" SYMBOLIC)
+  execute_process(
+    COMMAND "${CLI}" font generate --machine --protocol 1 --input "${work}/fixture-gpos.ttf"
+      --output "${work}/out/linked/SDF_Linked32.fnt" --resource-name Linked/SDF_Linked32.fnt
+    RESULT_VARIABLE exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+  if(NOT exit EQUAL 0)
+    message(FATAL_ERROR "a font through a linked folder was not made: ${output}${error}")
+  endif()
+  file(READ "${work}/out/real/inner/SDF_Linked32.fnt.meta" linked_recipe)
+  if(NOT linked_recipe MATCHES "SourceFile \"\\.\\./\\.\\./\\.\\./fixture-gpos\\.ttf\"")
+    message(FATAL_ERROR "the source is not relative to where the linked folder leads:\n${linked_recipe}")
+  endif()
+  execute_process(
+    COMMAND "${CLI}" font generate --machine --protocol 1 --meta "${work}/out/linked/SDF_Linked32.fnt.meta"
+    RESULT_VARIABLE exit OUTPUT_VARIABLE output ERROR_VARIABLE error)
+  if(NOT exit EQUAL 0)
+    message(FATAL_ERROR "a font through a linked folder was not rebuilt from its recipe: ${output}${error}")
+  endif()
+endif()
+
 # A recipe beside the font that cannot be read is there all the same: a font without a recipe is
 # refused over it rather than written beside it. Reading its data is denied to everyone.
 if(CMAKE_HOST_WIN32)

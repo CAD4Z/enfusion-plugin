@@ -408,6 +408,33 @@ static cli_char *full_path(const cli_char *path) {
 #endif
 }
 
+/**
+ * `folder` made absolute: on Windows as full_path makes any path, elsewhere resolved whole, its own
+ * last name included. A `..` in a recipe climbs from where a linked folder leads, not from the
+ * link, so the folder a relative path starts from must be that one. Returns a malloc'd string, or
+ * NULL.
+ */
+static cli_char *full_folder(const cli_char *folder) {
+#ifdef _WIN32
+    return full_path(folder);
+#else
+    char  resolved[PATH_MAX];
+    char *result;
+
+    if (realpath(folder, resolved) == NULL) {
+        return NULL;
+    }
+
+    result = malloc(strlen(resolved) + 1u);
+
+    if (result != NULL) {
+        memcpy(result, resolved, strlen(resolved) + 1u);
+    }
+
+    return result;
+#endif
+}
+
 /** One name inside a path: where it starts, and how many characters it has. */
 typedef struct segment {
     const cli_char *start;
@@ -489,7 +516,7 @@ static int same_segment(segment a, segment b) {
  */
 static char *relative_to(const cli_char *folder, const cli_char *target) {
     /* Both paths made absolute, and cut into their names. */
-    cli_char *from = full_path(folder), *to = full_path(target);
+    cli_char *from = full_folder(folder), *to = full_path(target);
     segment  *from_segments = NULL, *to_segments = NULL;
 
     /* How many names each has, how many leading ones they share, and the length of the result. */
