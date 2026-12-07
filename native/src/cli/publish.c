@@ -16,9 +16,7 @@
 /** Opens a file to write and read back, created or emptied; NULL when it cannot be opened. */
 static FILE *open_output(const cli_char *path) {
 #ifdef _WIN32
-    FILE *file = NULL;
-
-    return _wfopen_s(&file, path, L"w+b") == 0 ? file : NULL;
+    return cli_open(path, L"w+b");
 #else
     return fopen(path, "w+b");
 #endif
@@ -233,14 +231,26 @@ static int same_file(const cli_char *left, const cli_char *right) {
     /* What the system says about each of the two files. */
     BY_HANDLE_FILE_INFORMATION left_facts, right_facts;
 
-    /* Each path opened as an existing file, asking for no access and locking nothing for others. */
-    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    /*
+     * Each path, in its long form, opened as an existing file, asking for no access and locking
+     * nothing for others.
+     */
+    const DWORD share      = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    wchar_t    *left_long  = cli_long_path(left);
+    wchar_t    *right_long = cli_long_path(right);
 
-    HANDLE left_handle = CreateFileW(left, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    HANDLE left_handle = left_long == NULL
+        ? INVALID_HANDLE_VALUE
+        : CreateFileW(left_long, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 
-    HANDLE right_handle = CreateFileW(right, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    HANDLE right_handle = right_long == NULL
+        ? INVALID_HANDLE_VALUE
+        : CreateFileW(right_long, 0, share, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 
     int same = 0;
+
+    free(left_long);
+    free(right_long);
 
     if (left_handle != INVALID_HANDLE_VALUE &&
         right_handle != INVALID_HANDLE_VALUE &&
@@ -360,13 +370,22 @@ int revision_of(const cli_char *path, file_revision *revision) {
     ULARGE_INTEGER size;
     ULARGE_INTEGER time;
 
+    /* The path in its long form. */
+    wchar_t *long_path = cli_long_path(path);
+    DWORD    code;
+
+    if (long_path == NULL) {
+        return 0;
+    }
+
     /*
      * A missing file, or a missing folder on the way to it, is a revision that does not exist;
      * any other failure returns 0.
      */
-    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &attributes)) {
-        const DWORD code = GetLastError();
+    code = GetFileAttributesExW(long_path, GetFileExInfoStandard, &attributes) ? ERROR_SUCCESS : GetLastError();
+    free(long_path);
 
+    if (code != ERROR_SUCCESS) {
         return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND;
     }
 

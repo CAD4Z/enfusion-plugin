@@ -182,8 +182,10 @@ batch, too, for the journal of a job whose own rollback failed. Recovery keeps b
 members are restored and reports a recovery failure instead of deleting the only surviving
 originals. The input and the output must be different files, which on Windows is decided by the
 system's own resolution of both paths and by the identity of a file that exists: a trailing dot
-or space, an 8.3 name or a junction does not make the source its own destination.
-`EDDS_CONVERT_FAIL` is a fault-injection hook for the black-box transaction tests; nothing in the
+or space, an 8.3 name or a junction does not make the source its own destination. On Windows
+every file the executable opens, moves or removes, in either area, is reached through the full
+path marked `\\?\`, so paths longer than 260 characters work with no manifest and no registry
+setting. `EDDS_CONVERT_FAIL` is a fault-injection hook for the black-box transaction tests; nothing in the
 extension sets it.
 
 ## Fonts: SDF fonts from TrueType

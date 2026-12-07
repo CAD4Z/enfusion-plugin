@@ -172,6 +172,12 @@ if(BUILD_TESTING AND ENFUSION_BUILD_TESTS)
       "-DFONT_REFERENCE=$<TARGET_FILE:enfusion-font-reference>"
       "-DKERNING_GOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench/font-kerning-golden.json"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/font/font_test.cmake")
+  add_test(NAME cli_long_paths
+    COMMAND "${CMAKE_COMMAND}"
+      "-DCLI=$<TARGET_FILE:enfusion>"
+      "-DFIXTURE=$<TARGET_FILE:edds-fixture>"
+      "-DFONT_FIXTURE=$<TARGET_FILE:enfusion-font-fixture>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/long_paths_test.cmake")
 endif()
 
 if(ENFUSION_BUILD_FUZZER)

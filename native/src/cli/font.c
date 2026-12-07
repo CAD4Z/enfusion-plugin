@@ -623,16 +623,20 @@ static int guid_taken(const cli_char *folder, const char *guid) {
 #ifdef _WIN32
     /* The `.meta` files of the folder, found by the system's search for that pattern. */
     cli_char        *pattern = replace_tail(folder, 0, "\\*.meta");
+    cli_char        *long_pattern;
     WIN32_FIND_DATAW found;
     HANDLE           search;
 
-    /* Without memory for the pattern, the GUID counts as taken. */
-    if (pattern == NULL) {
+    /* The pattern in its long form; without memory for it, the GUID counts as taken. */
+    long_pattern = pattern == NULL ? NULL : cli_long_path(pattern);
+    free(pattern);
+
+    if (long_pattern == NULL) {
         return 1;
     }
 
-    search = FindFirstFileW(pattern, &found);
-    free(pattern);
+    search = FindFirstFileW(long_pattern, &found);
+    free(long_pattern);
 
     if (search == INVALID_HANDLE_VALUE) {
         return 0;

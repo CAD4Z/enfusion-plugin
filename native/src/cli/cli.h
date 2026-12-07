@@ -25,8 +25,6 @@
 typedef wchar_t cli_char;
 
 #define CLI_ENTRY  wmain
-#define cli_remove _wremove
-#define cli_rename _wrename
 #define cli_strlen wcslen
 #define cli_strcmp wcscmp
 #define cli_getpid _getpid
@@ -55,6 +53,18 @@ int unsigned_argument(const cli_char *text, uint32_t *value);
 /** A platform string as UTF-8, and UTF-8 as a platform string; malloc'd, or NULL. */
 char *utf8_of(const cli_char *value);
 cli_char *cli_of_utf8(const char *value);
+
+#ifdef _WIN32
+/**
+ * Every file call on Windows goes through the long form of its path, `\\?\` and the full path,
+ * which reaches past MAX_PATH without a manifest or a registry setting. `cli_long_path` is that
+ * form, malloc'd, or NULL; the others are `_wfopen_s`, `_wremove` and `_wrename` on it.
+ */
+wchar_t *cli_long_path(const wchar_t *path);
+FILE *cli_open(const wchar_t *path, const wchar_t *mode);
+int cli_remove(const wchar_t *path);
+int cli_rename(const wchar_t *from, const wchar_t *to);
+#endif
 
 /** Opens a file to read its bytes; NULL when it cannot be opened. */
 FILE *open_input(const cli_char *path);

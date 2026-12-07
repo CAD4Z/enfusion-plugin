@@ -57,12 +57,112 @@ int equals(const cli_char *left, const char *right) {
 #endif
 }
 
+#ifdef _WIN32
+/**
+ * The path as the system calls take it past MAX_PATH: made full, then marked `\\?\`, or `\\?\UNC\`
+ * for a share. A path already marked `\\?\` or naming a device `\\.\` is taken as it is. Malloc'd,
+ * or NULL.
+ */
+wchar_t *cli_long_path(const wchar_t *path) {
+    const wchar_t *prefix = L"\\\\?\\";
+    size_t         prefix_length;
+    DWORD          needed, written;
+    wchar_t       *full, *result;
+    const wchar_t *tail;
+
+    /* A marked path, or a device, is not resolved again: resolving would undo the marking. */
+    if (wcsncmp(path, L"\\\\?\\", 4) == 0 || wcsncmp(path, L"\\\\.\\", 4) == 0) {
+        result = malloc((wcslen(path) + 1u) * sizeof *result);
+
+        if (result != NULL) {
+            memcpy(result, path, (wcslen(path) + 1u) * sizeof *result);
+        }
+
+        return result;
+    }
+
+    /* The full path: a marked path is taken literally, so `.`, `..` and `/` go first. */
+    needed = GetFullPathNameW(path, 0, NULL, NULL);
+
+    if (needed == 0) {
+        return NULL;
+    }
+
+    full = malloc((size_t)needed * sizeof *full);
+
+    if (full == NULL) {
+        return NULL;
+    }
+
+    written = GetFullPathNameW(path, needed, full, NULL);
+
+    if (written == 0 || written >= needed) {
+        free(full);
+        return NULL;
+    }
+
+    /* A share `\\server\share\...` is marked `\\?\UNC\server\share\...`; a drive path `\\?\`. */
+    tail = full;
+
+    if (full[0] == L'\\' && full[1] == L'\\') {
+        prefix = L"\\\\?\\UNC\\";
+        tail   = full + 2;
+    }
+
+    prefix_length = wcslen(prefix);
+    result        = malloc((prefix_length + wcslen(tail) + 1u) * sizeof *result);
+
+    if (result != NULL) {
+        memcpy(result, prefix, prefix_length * sizeof *result);
+        memcpy(result + prefix_length, tail, (wcslen(tail) + 1u) * sizeof *result);
+    }
+
+    free(full);
+
+    return result;
+}
+
+/** `_wfopen_s` on the long form of the path; NULL when it cannot be opened. */
+FILE *cli_open(const wchar_t *path, const wchar_t *mode) {
+    wchar_t *system_path = cli_long_path(path);
+    FILE    *file        = NULL;
+
+    if (system_path == NULL || _wfopen_s(&file, system_path, mode) != 0) {
+        file = NULL;
+    }
+
+    free(system_path);
+
+    return file;
+}
+
+/** `_wremove` on the long form of the path: 0 when the file was removed. */
+int cli_remove(const wchar_t *path) {
+    wchar_t  *system_path = cli_long_path(path);
+    const int result      = system_path == NULL ? -1 : _wremove(system_path);
+
+    free(system_path);
+
+    return result;
+}
+
+/** `_wrename` on the long forms of both paths: 0 when the file was moved. */
+int cli_rename(const wchar_t *from, const wchar_t *to) {
+    wchar_t  *system_from = cli_long_path(from);
+    wchar_t  *system_to   = cli_long_path(to);
+    const int result      = system_from == NULL || system_to == NULL ? -1 : _wrename(system_from, system_to);
+
+    free(system_from);
+    free(system_to);
+
+    return result;
+}
+#endif
+
 /** Opens a file to read its bytes; NULL when it cannot be opened. */
 FILE *open_input(const cli_char *path) {
 #ifdef _WIN32
-    FILE *file = NULL;
-
-    return _wfopen_s(&file, path, L"rb") == 0 ? file : NULL;
+    return cli_open(path, L"rb");
 #else
     return fopen(path, "rb");
 #endif
@@ -278,9 +378,7 @@ void cli_cancel_through_file(void) {
 
     /* An empty file is enough: `was_cancelled` only asks whether it is there. */
 #ifdef _WIN32
-    if (_wfopen_s(&marker, cancel_file, L"wb") != 0) {
-        marker = NULL;
-    }
+    marker = cli_open(cancel_file, L"wb");
 #else
     marker = fopen(cancel_file, "wb");
 #endif
