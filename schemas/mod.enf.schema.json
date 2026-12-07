@@ -98,6 +98,7 @@
         },
         "map": {
           "type": "string",
+          "pattern": "^[A-Za-z0-9_]+$",
           "description": "The world this target is about, which is the tail of the mission folder name — sakhal, chernarusplus. A server loads the mission the target's mod keeps for it, Missions\\<Mod>.<map>, with the Global and Dev layers of Missions laid over it; a client with no server to join loads dayzOffline.<map> instead."
         },
         "run": {

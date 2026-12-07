@@ -772,6 +772,8 @@ function refusalsOf(input: LaunchInput, roles: readonly LaunchRole[]): string[] 
     said.push(...unbuiltOf(input, roles));
   }
 
+  said.push(...mapRefusalOf(input.target));
+
   if (roles.includes('server')) {
     said.push(...serverRefusalsOf(input));
   }
@@ -947,6 +949,30 @@ function serverRefusalsOf(input: LaunchInput): string[] {
   }
 
   return said;
+}
+
+/**
+ * What a world may be called: the class name it has in `CfgWorlds`, which is letters, digits and
+ * underscores. Kept as text because the JSON schemas carry a static copy of it.
+ */
+export const MAP_PATTERN = '^[A-Za-z0-9_]+$';
+
+const MAP_RE = new RegExp(MAP_PATTERN);
+
+/**
+ * A world that is not one folder name. The map ends the name of the mission folder, and that folder
+ * is emptied before every launch — so a map that walks out of it with `..` or names a drive would
+ * have the launch empty whatever folder it lands on.
+ */
+function mapRefusalOf(target: LaunchTarget): string[] {
+  const map = mapOf(target);
+
+  return map === '' || MAP_RE.test(map)
+    ? []
+    : [
+        `${target.name} names the map ${JSON.stringify(map)}, which is not the name of a world: ` +
+          'a map is a world’s class name, letters, digits and underscores — sakhal, chernarusplus.',
+      ];
 }
 
 /**

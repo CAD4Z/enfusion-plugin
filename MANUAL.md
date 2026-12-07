@@ -716,7 +716,9 @@ Before the start it is checked that everything to be loaded has been built: for 
 pbo of every addon in `<modsDirectory>\@<Mod>\Addons`, for third-party ones the `@<Mod>` folder
 itself. A mod that is not built is named and the launch does not begin — rather than the game coming
 up quietly without it while everything that depended on it falls into a script error. A server
-target with no `map`, and a missing `server.cfg`, are refused the same way. Like a build, a launch
+target with no `map`, a `map` that is not a world's class name (letters, digits and underscores:
+it ends the name of the mission folder, which is emptied before every launch), and a missing
+`server.cfg`, are refused the same way. Like a build, a launch
 puts paths out of a `mod.enf` on a command line, so it wants the folder trusted too.
 
 ## The second client

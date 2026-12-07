@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { MAP_PATTERN } from '../src/mods/launch/launch';
 import { MOD_NAME_PATTERN, WINDOWS_RESERVED_NAME_PATTERN } from '../src/mods/modName';
 
 function schema(name: string): Record<string, unknown> {
@@ -45,4 +46,10 @@ test('the mod schema uses the same name grammar as every operation', () => {
 
   assert.equal(properties.name?.pattern, MOD_NAME_PATTERN);
   assert.equal(reserved?.pattern, WINDOWS_RESERVED_NAME_PATTERN);
+});
+
+test('the schemas name a map the way a launch accepts one', () => {
+  const definitions = mod.definitions as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+
+  assert.equal(definitions.target?.properties?.map?.pattern, MAP_PATTERN);
 });

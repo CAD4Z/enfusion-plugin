@@ -1017,6 +1017,24 @@ test('a server target with no world to load a mission of is refused', () => {
 });
 
 /**
+ * The map ends the name of the mission folder, which is emptied before every launch: a map that
+ * walks out of `missions` would have the launch empty whatever folder it landed on.
+ */
+test('a map that is not the name of a world is refused before anything is emptied', () => {
+  for (const map of ['x\\..\\..\\..', '../sakhal', 'C:', 'sakhal.', 'sakhal map']) {
+    for (const run of ['server', 'client'] as const) {
+      const plan = launchPlanOf(input({ target: target({ run, map }) }));
+
+      assert.match(plan.refusals.join(' '), /is not the name of a world/, `${run}: ${map}`);
+      assert.deepEqual(plan.fresh, []);
+      assert.deepEqual(plan.processes, []);
+    }
+  }
+
+  assert.deepEqual(launchPlanOf(input({ target: target({ map: 'chernarus_plus2' }) })).refusals, []);
+});
+
+/**
  * The failure this exists to prevent: the game comes up without the mod, whatever depended on it
  * fails in a script error, and it reads as a bug in the mod rather than as a mod never built.
  */
