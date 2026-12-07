@@ -395,12 +395,20 @@ static int jpeg_decode_block(
     int32_t  difference;
     uint32_t at = 1;
 
-    /* The DC difference: a symbol giving its size in bits, then the bits. */
-    if (!jpeg_decode_symbol(reader, dc, &symbol) || symbol > 16u || !jpeg_receive_extend(reader, symbol, &difference)) {
+    /*
+     * The DC difference: a symbol giving its size in bits, then the bits. Eight-bit samples give
+     * a size of at most 11 bits, and a running value no 16-bit coefficient can hold is malformed:
+     * refused here, it can neither overflow the sum nor its product with the quantiser.
+     */
+    if (!jpeg_decode_symbol(reader, dc, &symbol) || symbol > 11u || !jpeg_receive_extend(reader, symbol, &difference)) {
         return 0;
     }
 
     component->dc_prediction += difference;
+
+    if (component->dc_prediction < -32768 || component->dc_prediction > 32767) {
+        return 0;
+    }
 
     block[0] = component->dc_prediction * (int32_t)quant[0];
 
@@ -432,7 +440,8 @@ static int jpeg_decode_block(
 
         at += run;
 
-        if (at >= JPEG_BLOCK_SAMPLES || !jpeg_receive_extend(reader, size, &value)) {
+        /* Eight-bit samples give an AC value of at most 10 bits. */
+        if (at >= JPEG_BLOCK_SAMPLES || size > 10u || !jpeg_receive_extend(reader, size, &value)) {
             return 0;
         }
 

@@ -2182,6 +2182,130 @@ static int damaged_jpeg_input_fails_without_partial_output(void) {
     return 1;
 }
 
+/**
+ * Writes `count` bits of `value`, the highest first, onto entropy-coded data, stuffing a 0x00
+ * after every 0xff byte as JPEG does. `*bit` counts the bits written so far; the last byte is
+ * padded with ones when `count` is 0. Returns 0 when `output` is full.
+ */
+static int put_jpeg_bits(uint8_t *output, size_t capacity, size_t *size, uint32_t *bit, uint32_t value, unsigned count) {
+    /* With no bits asked for, the partial last byte is padded out with ones. */
+    if (count == 0u) {
+        while ((*bit & 7u) != 0u) {
+            if (!put_jpeg_bits(output, capacity, size, bit, 1u, 1u)) {
+                return 0;
+            }
+        }
+
+        return 1;
+    }
+
+    for (unsigned at = count; at-- > 0u;) {
+        /* A new byte starts zeroed. */
+        if ((*bit & 7u) == 0u) {
+            if (*size >= capacity) {
+                return 0;
+            }
+
+            output[(*size)++] = 0x00;
+        }
+
+        output[*size - 1u] |= (uint8_t)(((value >> at) & 1u) << (7u - (*bit & 7u)));
+        ++*bit;
+
+        /* A byte that has just filled up as 0xff gets its stuffed zero, which counts as no bits. */
+        if ((*bit & 7u) == 0u && output[*size - 1u] == 0xffu) {
+            if (*size >= capacity) {
+                return 0;
+            }
+
+            output[(*size)++] = 0x00;
+        }
+    }
+
+    return 1;
+}
+
+/**
+ * Only what 8-bit samples can produce is a coefficient. With the fixture's third DC symbol turned
+ * into category `category`, a greyscale JPEG of `blocks` DC-only blocks, each adding the largest
+ * difference that category holds, is converted without mips. Returns its status and error.
+ */
+static edds_status jpeg_of_dc_steps(uint8_t category, uint32_t blocks, edds_error *error) {
+    /* The entropy-coded data, its size and its bit count, and the file. */
+    uint8_t  entropy[256];
+    size_t   entropy_size = 0;
+    uint32_t bit          = 0;
+    uint8_t  file[512];
+    size_t   size;
+
+    /* The JPEG around that data: greyscale, one block per 8 columns. */
+    fixture_jpeg_spec spec = {
+        .frame_marker    = 0xc0,
+        .precision       = 8,
+        .width           = (uint16_t)(blocks * 8u),
+        .height          = 8,
+        .component_count = 1,
+        .luma_sampling   = 0x11,
+        .entropy         = entropy,
+        .entropy_size    = 0
+    };
+
+    /* Each block: DC code 11 (the third symbol), `category` one bits, then AC code 0, the end. */
+    memset(error, 0, sizeof *error);
+
+    for (uint32_t at = 0; at < blocks; ++at) {
+        if (!put_jpeg_bits(entropy, sizeof entropy, &entropy_size, &bit, 3u, 2u) ||
+            !put_jpeg_bits(entropy, sizeof entropy, &entropy_size, &bit, (1u << category) - 1u, category) ||
+            !put_jpeg_bits(entropy, sizeof entropy, &entropy_size, &bit, 0u, 1u)) {
+            return EDDS_OK;
+        }
+    }
+
+    if (!put_jpeg_bits(entropy, sizeof entropy, &entropy_size, &bit, 0u, 0u)) {
+        return EDDS_OK;
+    }
+
+    spec.entropy_size = entropy_size;
+    size              = fixture_jpeg_build(file, sizeof file, &spec);
+
+    /* The DC table's third value, category 10 in the fixture, is the one the data uses. */
+    for (size_t at = 0; at + 1u < size; ++at) {
+        if (file[at] == 0xffu && file[at + 1u] == 0xc4u) {
+            file[at + 2u + 2u + 1u + 16u + 2u] = category;
+            break;
+        }
+    }
+
+    {
+        edds_info info;
+        uint8_t  *rgba      = NULL;
+        size_t    rgba_size = 0;
+
+        if (size != 0 && decoded_through_convert(file, size, EDDS_SOURCE_JPG, 0, &info, &rgba, &rgba_size)) {
+            edds_free(rgba);
+            return EDDS_OK;
+        }
+    }
+
+    return refused_by(file, size, EDDS_SOURCE_JPG, error);
+}
+
+/**
+ * A DC category above 11 is not something 8-bit samples produce, and a running DC value past what
+ * a 16-bit coefficient holds is not either: both are refused as invalid. Sixteen steps of 2047 stay
+ * within it and decode; seventeen pass it.
+ */
+static int jpeg_coefficients_outside_eight_bit_range_are_refused(void) {
+    edds_error error;
+
+    CHECK(jpeg_of_dc_steps(11, 16, &error) == EDDS_OK);
+    CHECK(jpeg_of_dc_steps(11, 17, &error) == EDDS_INVALID_INPUT);
+    CHECK(jpeg_of_dc_steps(12, 1, &error) == EDDS_INVALID_INPUT);
+    CHECK(jpeg_of_dc_steps(16, 1, &error) == EDDS_INVALID_INPUT);
+
+    return 1;
+}
+
 /** The size of the TIFF tests' 3x2 RGB samples, one byte each. */
 enum {
     TIFF_PIXEL_BYTES = 18
@@ -4062,6 +4186,7 @@ int main(void) {
         jpeg_restart_markers_reset_the_dc_prediction() &&
         unsupported_jpeg_subtypes_are_refused_before_any_pixel() &&
         damaged_jpeg_input_fails_without_partial_output() &&
+        jpeg_coefficients_outside_eight_bit_range_are_refused() &&
         tiff_compressions_and_byte_orders_agree_on_one_image() &&
         tiff_unassociated_extra_sample_is_the_only_alpha() &&
         unsupported_tiff_subtypes_are_refused_before_any_pixel() &&
