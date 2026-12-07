@@ -21,14 +21,22 @@ test('the conventional dayz.gproj of the target mod wins over helper projects', 
   );
 });
 
-test('without dayz.gproj the shallowest stable project is used', () => {
+/**
+ * Workbench is started in the project's folder and reads `dayz.gproj` out of it, so a project of
+ * any other name is one it would never open.
+ */
+test('a project of another name is not offered, and the shallowest dayz.gproj is', () => {
+  assert.equal(
+    projectOf(ROOT, [`${ROOT}/Workbench/Alpha.gproj`, `${ROOT}/Tools/Preview.gproj`]),
+    undefined,
+  );
   assert.equal(
     projectOf(ROOT, [
-      `${ROOT}/Deep/Workbench/Zeta.gproj`,
-      `${ROOT}/Workbench/Beta.gproj`,
+      `${ROOT}/Deep/Workbench/dayz.gproj`,
       `${ROOT}/Workbench/Alpha.gproj`,
+      `${ROOT}/Workbench/dayz.gproj`,
     ]),
-    `${ROOT}/Workbench/Alpha.gproj`,
+    `${ROOT}/Workbench/dayz.gproj`,
   );
 });
 

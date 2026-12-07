@@ -379,10 +379,11 @@ elsewhere is repointed, and a real folder in its place is left untouched and sho
 that is not linked is marked in the list, so the reason a build would fail is visible beforehand;
 a linked one is marked with nothing, which is how it should be. Unpacking the vanilla data and
 setting the drive up in the first place with DayZ Tools is not part of this. **Workbench** opens
-the `.gproj` inside the selected launch target's mod (preferring `dayz.gproj`), or failing that the
-one of the workspace the mod belongs to, with the Workbench installed by DayZ Tools; it stays
-disabled when the work drive is unavailable. A mod with neither gets offered one: after saying what
-it would be, the button writes `Workbench\dayz.gproj` — beside the mod's prefix root, or in the
+the `dayz.gproj` inside the selected launch target's mod (the shallowest one), or failing that the
+one of the workspace the mod belongs to, with the Workbench installed by DayZ Tools. Workbench is
+started in the project's folder and reads `dayz.gproj` out of it, so a `.gproj` of another name is
+not offered: it is one Workbench would not open. The button stays disabled when the work drive is
+unavailable. A mod with neither gets offered one: after saying what it would be, the button writes `Workbench\dayz.gproj` — beside the mod's prefix root, or in the
 workspace's folder for a mod of a workspace — and opens it. A project written by the extension is
 DayZ Tools' own, with the work drive as its file system and each mod's script folders, read out of
 the `CfgMods` of its config, after the vanilla ones in every module; from then on it is a file of

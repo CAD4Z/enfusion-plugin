@@ -2,11 +2,12 @@
  * The Workbench project of a mod: which one Workbench opens, what a new one is written with, and
  * how a mod made later is written into one that is already there.
  *
- * A project is a file discovered under the mod root. `dayz.gproj` is the DayZ convention and wins
- * where a mod keeps helper projects beside it; otherwise the shallowest, alphabetically first
- * project is deterministic and visible in the button tooltip before anything is started. A mod of
- * a workspace that has none of its own opens the workspace's: one project for every mod of it,
- * which is what lets one Workbench compile them all together.
+ * A project is a `dayz.gproj` discovered under the mod root, the shallowest and then the
+ * alphabetically first. Only that name, because Workbench is given no project at all: it is started
+ * in a folder and reads `dayz.gproj` out of it, so a `.gproj` of any other name is one it would
+ * never open, whatever the tooltip said. A mod of a workspace that has none of its own opens the
+ * workspace's: one project for every mod of it, which is what lets one Workbench compile them all
+ * together.
  *
  * A project written here is DayZ Tools' own `dayz.gproj` with two things changed. Its file system
  * is the work drive rather than the folder Workbench was started in, and every script module lists
@@ -56,18 +57,14 @@ function projectUnder(folder: string, projects: readonly string[]): string | und
   const root = samePath(folder);
 
   return projects
-    .filter((project) => {
-      const path = samePath(project);
-      return path.startsWith(`${root}/`) && path.endsWith('.gproj');
-    })
+    .filter((project) => samePath(project).startsWith(`${root}/`) && isDayzProject(project))
     .sort((a, b) => compareProject(a, b))[0];
 }
 
 function compareProject(a: string, b: string): number {
-  const conventional = Number(!isDayzProject(a)) - Number(!isDayzProject(b));
   const depth = samePath(a).split('/').length - samePath(b).split('/').length;
 
-  return conventional || depth || a.localeCompare(b);
+  return depth || a.localeCompare(b);
 }
 
 function isDayzProject(path: string): boolean {

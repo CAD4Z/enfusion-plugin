@@ -160,7 +160,7 @@ export type PanelRequest =
   | { readonly type: 'launchSecondClient' }
   /** Runs the work drive command of that action, which the palette runs the same way. */
   | { readonly type: 'workDrive'; readonly action: WorkDriveAction }
-  /** Opens the selected target mod's `.gproj` in DayZ Workbench. */
+  /** Opens the selected target mod's `dayz.gproj` in DayZ Workbench. */
   | { readonly type: 'workbench' }
   /** Builds one addon, named the way the panel was given it. */
   | { readonly type: 'build'; readonly mod: string; readonly addon: string }
