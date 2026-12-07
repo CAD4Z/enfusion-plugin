@@ -576,7 +576,9 @@ Windows looks for a library the executable imports — so the client and the ser
 Once the launch is over, by **Stop** or by the game going away, the copy is taken off again, and a
 Debug or Release launch out of the same folder runs without it. The copy is known by its bytes:
 one with the loader's bytes that a launch finds there is a copy an earlier Grafted launch did not
-get to take off, and whichever launch finds it takes it off; a file of the same name with other
+get to take off, and whichever launch finds it takes it off. One that cannot be taken off is held
+by a game still up from another window: a Debug launch says so and loads it as well, while a
+Release launch refuses to start, since the retail client runs BattlEye. A file of the same name with other
 bytes is somebody else's, is never replaced or removed, and Grafted refuses to start over it. For
 the same reason the loader is kept outside the game folder.
 

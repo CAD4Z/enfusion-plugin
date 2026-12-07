@@ -72,6 +72,31 @@ export function loaderPlanOf(
 }
 
 /**
+ * What a launch does about a loader left beside the game that could not be taken off.
+ *
+ * Whatever holds it is a game still up out of the same folder, and a game started beside it loads
+ * it as well. For the diag build that is worth a sentence and no more. For Release it is the reason
+ * not to start at all: the retail client runs BattlEye, and it would come up with a DLL nobody
+ * released loaded into it — which is exactly what a Release launch exists not to be.
+ */
+export function heldLoaderOf(
+  build: GameBuild,
+  path: string,
+  reason: string,
+): { readonly refused: boolean; readonly said: string } {
+  const held = `The loader a Grafted launch left at ${path} could not be taken off (${reason})`;
+
+  return build === 'Release'
+    ? {
+        refused: true,
+        said:
+          `${held}, and the Release client would load it beside BattlEye. Stop the Grafted ` +
+          'launch that is holding it, then launch again.',
+      }
+    : { refused: false, said: `${held}, so this launch loads it as well.` };
+}
+
+/**
  * Why a Grafted launch cannot lay its loader down: none is named, the one named is not there, it
  * is the file beside the game itself, or something else already has its name there.
  */

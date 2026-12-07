@@ -25,6 +25,7 @@ import {
   targetById,
   targetsOf,
 } from '../mods/launch/launch';
+import { heldLoaderOf } from '../mods/launch/loader';
 import { type GameBuild, GAME_BUILDS, gameBuildOf } from '../mods/machine';
 import {
   type LaunchAttempt,
@@ -665,7 +666,11 @@ class Launcher {
       }
 
       signal.throwIfAborted();
-      await this.settleLoader(plan.loader, afterwards, say);
+      const held = await this.settleLoader(plan.loader, build, afterwards, say);
+      if (held !== undefined) {
+        await this.rollback(games, listening, afterwards);
+        return { kind: 'refused', message: held };
+      }
 
       for (const process_ of plan.processes) {
         signal.throwIfAborted();
@@ -687,27 +692,28 @@ class Launcher {
    * The loader of a Grafted launch laid beside the game, with its taking off handed to the launch;
    * or one an earlier Grafted launch left there taken off before a launch of another build.
    *
-   * One left there that cannot be taken off is held by a game still up from another window, and
-   * this launch loads it too — which is said, and the launch goes ahead.
+   * One left there that cannot be taken off is held by a game still up from another window, and a
+   * game started beside it loads it too. A Debug launch says so and goes ahead; a Release launch is
+   * refused, and the refusal is what comes back — see `heldLoaderOf`.
    */
   private async settleLoader(
     loader: LaunchPlan['loader'],
+    build: GameBuild,
     afterwards: LaunchUndo[],
     say: (text: string) => void,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const stale = loader.stale;
     if (stale !== undefined) {
       try {
         await takeOffLoader(stale);
         this.log.info(`launch: took off the loader an earlier Grafted launch left at ${stale}`);
       } catch (error: unknown) {
-        this.warn(
-          [
-            `The loader a Grafted launch left at ${stale} could not be taken off ` +
-              `(${messageOf(error)}), so this launch loads it as well.`,
-          ],
-          say,
-        );
+        const held = heldLoaderOf(build, stale, messageOf(error));
+        if (held.refused) {
+          return held.said;
+        }
+
+        this.warn([held.said], say);
       }
     }
 
@@ -718,6 +724,8 @@ class Launcher {
       this.log.info(`launch: the loader is at ${put.to} until the launch is over`);
       say(`Loader: ${put.to}`);
     }
+
+    return undefined;
   }
 
   /**
