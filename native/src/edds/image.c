@@ -382,11 +382,22 @@ static int dynamic_trees(bit_reader *reader, huffman *literal, huffman *distance
     }
 
     /* Symbol 256, the one that ends a block, must have a code. */
-    if (lengths[256] == 0 ||
-        !build_huffman(literal, lengths, literal_count) ||
-        !build_huffman(distance, lengths + literal_count, distance_count)) {
+    if (lengths[256] == 0 || !build_huffman(literal, lengths, literal_count)) {
         return 0;
     }
+
+    /*
+     * A block of literals alone may give every distance symbol a length of 0. It then has no
+     * distance code at all: the empty code matches nothing, so a length symbol in it is refused
+     * when decode_symbol meets it.
+     */
+    for (uint32_t symbol = 0; symbol < distance_count; ++symbol) {
+        if (lengths[literal_count + symbol] != 0) {
+            return build_huffman(distance, lengths + literal_count, distance_count);
+        }
+    }
+
+    memset(distance, 0, sizeof *distance);
 
     return 1;
 }

@@ -2506,6 +2506,57 @@ static int tiff_compressions_and_byte_orders_agree_on_one_image(void) {
 }
 
 /**
+ * A Deflate block of literals alone may give its one distance symbol a length of 0, so it has no
+ * distance code at all (RFC 1951, 3.2.7). The 3x2 RGB TIFF stored as one such block: literals 0 to
+ * 253 at 8 bits, 254 to 257 at 9, decodes to its samples. The same block with a length symbol in
+ * front of its literals, which would need a distance, is refused as "malformed-tiff-strip".
+ */
+static int deflate_block_without_distance_codes_decodes(void) {
+    /* The RGBA the block must decode to. */
+    static const uint8_t expected[] = {
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
+        100, 110, 120, 255, 130, 140, 150, 255, 160, 170, 180, 255
+    };
+
+    /* The zlib stream: the header, the one dynamic block with its code lengths, then Adler-32. */
+    static const uint8_t literals_only[] = {
+        0x78, 0x01, 0x0d, 0x60, 0x00, 0x28, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x1f, 0x14, 0x0a, 0x1e, 0x05, 0x13, 0x8f, 0x98, 0x82,
+        0x96, 0x89, 0x9d, 0x47, 0x50, 0x4c, 0x5a, 0x41, 0x55, 0xcb, 0x3f, 0x2c, 0x9a, 0x06, 0xaf
+    };
+
+    /* The same block with symbol 257, a match of 3, before the literals. */
+    static const uint8_t length_without_distance[] = {
+        0x78, 0x01, 0x0d, 0x60, 0x00, 0x28, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xdf, 0x7f, 0x28, 0x14, 0x3c, 0x0a, 0x26, 0x1e, 0x31,
+        0x05, 0x2d, 0x13, 0x3b, 0x8f, 0xa0, 0x98, 0xb4, 0x82, 0xaa, 0x96, 0x7f, 0x2c, 0x9a, 0x06, 0xaf
+    };
+
+    /* The TIFF and its size, its output's inspection and top level, and a refusal's error. */
+    uint8_t    file[512];
+    size_t     size = build_rgb_tiff(file, sizeof file, 0, 8, literals_only, sizeof literals_only);
+    edds_info  info;
+    uint8_t   *rgba      = NULL;
+    size_t     rgba_size = 0;
+    edds_error error;
+
+    CHECK(size != 0);
+    CHECK(decoded_through_convert(file, size, EDDS_SOURCE_TIFF, 0, &info, &rgba, &rgba_size));
+    CHECK(rgba_size == sizeof expected && memcmp(rgba, expected, sizeof expected) == 0);
+    edds_free(rgba);
+
+    size = build_rgb_tiff(file, sizeof file, 0, 8, length_without_distance, sizeof length_without_distance);
+    memset(&error, 0, sizeof error);
+    CHECK(size != 0);
+    CHECK(refused_by(file, size, EDDS_SOURCE_TIFF, &error) == EDDS_INVALID_INPUT);
+    CHECK(strcmp(error.code, "malformed-tiff-strip") == 0);
+
+    return 1;
+}
+
+/**
  * Alpha is a fact of the source: it arrives only where an unassociated extra sample declares it.
  * A 2x1 TIFF of four samples, the fourth an extra sample of kind 2, converts to BGRA with its
  * pixels unchanged; with the extra sample's kind set to 1 it is refused, as
@@ -4188,6 +4239,7 @@ int main(void) {
         damaged_jpeg_input_fails_without_partial_output() &&
         jpeg_coefficients_outside_eight_bit_range_are_refused() &&
         tiff_compressions_and_byte_orders_agree_on_one_image() &&
+        deflate_block_without_distance_codes_decodes() &&
         tiff_unassociated_extra_sample_is_the_only_alpha() &&
         unsupported_tiff_subtypes_are_refused_before_any_pixel() &&
         sixteen_bit_tiff_samples_are_refused() &&
