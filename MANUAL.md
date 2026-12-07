@@ -167,10 +167,12 @@ again. The result lists missing characters, also recorded in the Enfusion output
 **Regenerate Enfusion Font** on a `.fnt` uses its sibling recipe, preserving the GUID and rewriting
 the recipe in canonical form. Missing or malformed recipes report their reason without replacing
 the font. Both commands offer progress and cancellation; the native generator rolls back failed
-publication of the three files. The atlas gets no `.edds.meta`. Even outside a mod's prefix root,
-a font receives its recipe; its resource name is the name its mod is linked as, followed by its path
-within the prefix root — `MyModClient/GUI/Fonts/SDF_Sans32.fnt` for a mod in a folder called
-`client` that names itself `MyModClient`, since that is the folder the engine has it in on `P:`.
+publication of the three files. The atlas gets no `.edds.meta`. A font's resource name, which its
+recipe records, is the name its mod is linked as followed by its path within the prefix root —
+`MyModClient/GUI/Fonts/SDF_Sans32.fnt` for a mod in a folder called `client` that names itself
+`MyModClient`, since that is the folder the engine has it in on `P:`. A font outside a mod's prefix
+root has no resource name, so it gets no recipe: it is written with a notice saying so, cannot be
+regenerated, and cannot replace a font that has a recipe.
 
 ## The Mods panel
 
@@ -507,10 +509,11 @@ only what Binarize makes — the config, the models and the textures and materia
 mod comes out without a single script while the build reports success. The list is every type the
 game reads that Binarize does not make: `*.c`, `*.layout`, `*.styles`, `*.imageset`, `*.edds`,
 `*.fnt`, `*.paa`, `*.rvmat`, `*.emat`, `*.ptc`, `*.ogg`, `*.wss`, `*.anm`, `*.asi`, `*.ast`,
-`*.agr`, `*.aw`, `*.csv`, `*.xml`, `*.json` and `*.txt`. A file of any other type is in no pbo
-AddonBuilder packs, and a file of one of these is in it whatever `exclude` says. Its own folder of
-the addon under `temp` is emptied first (`-clear`): AddonBuilder packs whatever that folder holds,
-and pboProject keeps a copy of the whole addon there. Build errors are read out of the packing log
+`*.agr`, `*.aw`, `*.csv`, `*.xml`, `*.json`, `*.txt` and `*.dat` — the last for a mod's own binary
+data, since a `*.bin` in the sources would be copied over the `config.bin` AddonBuilder makes. A
+file of any other type is in no pbo AddonBuilder packs, and a file of one of these is in it whatever
+`exclude` says. Its own folder of the addon under `temp` is emptied first (`-clear`): AddonBuilder
+packs whatever that folder holds, and pboProject keeps a copy of the whole addon there. Build errors are read out of the packing log
 and reach Problems — on the line of the file of the workspace the builder was talking about, not on
 its twin on `P:`; an addon that failed without a place to point at is marked on its own
 `config.cpp`. The marks are each addon's own: its next pack replaces them, a pack a cancel kept from
